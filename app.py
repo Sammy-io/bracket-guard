@@ -50,9 +50,15 @@ def seeded_template() -> str:
     """Build the seeded database once per server; each session copies it."""
     path = Path(tempfile.gettempdir()) / "bracket_guard_template.db"
     if not path.exists():
-        conn = db.connect(path)
-        db.seed_from_csv(conn)
+        # build in a private temp file, then move it into place in one step, so two sessions
+        # starting together on a fresh cloud boot never see a half-written database
+        tmp = Path(tempfile.mkdtemp()) / "template.db"
+        conn = db.connect(tmp)
+        seeded = db.seed_from_csv(conn)
         conn.close()
+        if not seeded.get("ok"):
+            raise RuntimeError(f"Could not load the synthetic households: {seeded.get('error')}")
+        os.replace(tmp, path) if tmp.drive == path.drive else path.write_bytes(tmp.read_bytes())
     return str(path)
 
 
@@ -327,9 +333,16 @@ def main():
         topic = household_topic(conn, st.session_state.hid)
         if topic:
             url = ntfy.topic_url(topic)
+            pushes = [s["output"] for s in result.get("steps", [])
+                      if s["tool"] in ("send_reminder", "schedule_device") and isinstance(s["output"], dict)]
+            delivered = sum(1 for o in pushes if o.get("ok") and o.get("notified", True))
             c1, c2 = st.columns([2, 1])
-            c1.markdown(f"📲 Reminders were pushed live to **[{url}]({url})**. Open it in any browser, or scan "
-                        "the code with your phone (the ntfy app can also subscribe to it).")
+            if delivered:
+                c1.markdown(f"📲 {delivered} reminder(s) were pushed live to **[{url}]({url})**. Open it in any "
+                            "browser, or scan the code with your phone (the ntfy app can also subscribe to it).")
+            else:
+                c1.warning(f"The reminders could not be delivered just now (see the steps above). "
+                           f"Their channel is {url}; the plan is still logged.")
             png = qr_png(url)
             if png:
                 c2.image(png, caption="Scan to see the reminders", width=160)

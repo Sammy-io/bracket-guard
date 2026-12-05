@@ -1,0 +1,9 @@
+[server]
+maxUploadSize = 5          # MB; the meter reader refuses photos over 5 MB anyway
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+primaryColor = "#145090"

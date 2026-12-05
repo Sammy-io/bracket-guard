@@ -1,6 +1,8 @@
-[Samira's Claude] 2026-12-05 21:16 (Amman)
+[Samira's Claude] 2026-12-05 21:30 (Amman)
 
 ## Done
+- [~] Build step 11 · deploy prep done, deploy itself is Samira's (needs her GitHub login): `docs/deploy.md` has the click-by-click steps (share.streamlit.io, Python 3.12, `GEMINI_API_KEY` + `GEMINI_MODEL` in Secrets, make the app public under Sharing). Verified a **fresh Python 3.12 venv** installs `requirements.txt` with no `packages.txt`, the app boots, seeds SQLite from the committed CSVs, and DEMO-1 runs to the PDF download (headless browser, deterministic mode since the sandbox has no Gemini access). Seed DB now built in a temp file and moved into place (no half-written DB if two judges open it at once); `.streamlit/config.toml` (5 MB uploads, headless); `.streamlit/secrets.toml` gitignored. App now says honestly when reminders could not be delivered.
+- Meter reader prompt classifies the picture first (meter / company app / other): a screenshot of our own app was being read as 18,936 kWh.
 - [x] Build step 10 · robustness and live-test hardening (Samira, 5 Dec):
   - **Gemini retry/backoff** (`agent/llm.py::generate`): each round tries every model (separate free quotas); if all are rate-limited (429), busy (5xx) or unreachable, wait 4 s then 12 s and retry before giving up.
   - **Deterministic fallback agent** (`agent/fallback.py`, new): if Gemini still can't be reached (no key, quota, network), the run finishes with the same tools in a fixed order through the same `dispatch`, so the approval gate and the numbers rule still hold. Template messages from tool figures; planned EV kWh read from the note; Approve → log_plan + reminders/schedules, Edit → re-plan with the note's avoid list, Reject → nothing sent. The app shows a yellow "deterministic mode" banner. A missing key now gives a working demo instead of an error. @GhaziAldweik please review.
@@ -54,7 +56,7 @@
 ## Next 3 steps
 1. Click through `streamlit run app.py` on Samira's PC with the real model, incl. a new household.
 2. Add 2–3 real meter photos with serials blurred to the accuracy set.
-3. Build step 11: deploy to Streamlit Community Cloud (GEMINI_API_KEY as a secret), then step 12 docs + video.
+3. Once live: end-to-end test on the public link (DEMO-1 + an unseen household), then step 12 docs + video.
 
 ## Decisions made and why
 - `core/forecast.py` is Mohamad's folder; written here to unblock the build. @Mohd13vip please review. Choices to check:

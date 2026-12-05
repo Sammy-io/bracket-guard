@@ -58,7 +58,10 @@ def seeded_template() -> str:
         conn.close()
         if not seeded.get("ok"):
             raise RuntimeError(f"Could not load the synthetic households: {seeded.get('error')}")
-        os.replace(tmp, path) if tmp.drive == path.drive else path.write_bytes(tmp.read_bytes())
+        try:
+            os.replace(tmp, path)
+        except OSError:                      # different filesystem: copy instead
+            path.write_bytes(tmp.read_bytes())
     return str(path)
 
 

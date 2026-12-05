@@ -159,7 +159,13 @@ def t_record_reading(ctx, household_id, reading_kwh, read_on=None):
 def t_read_meter_photo(ctx, household_id, photo_path):
     if photo_path not in ctx.photos:
         return {"ok": False, "error": "Unknown photo. Use the photo path given in the household's message."}
-    return meter_reader.read_meter(photo_path, client=ctx.vision_client)
+    res = meter_reader.read_meter(photo_path, client=ctx.vision_client)
+    if not res.get("ok"):          # same rule as a refused typed reading: never plan from old data
+        ctx.reading_error[household_id] = res.get("error", "the photo could not be read")
+        res["next"] = "Do not forecast with old data. Ask for a clearer photo or the typed number, then stop."
+    else:
+        ctx.reading_error.pop(household_id, None)
+    return res
 
 
 def t_get_cycle_usage(ctx, household_id):

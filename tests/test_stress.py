@@ -166,3 +166,17 @@ def test_planned_ev_from_note():
     assert planned_ev_from_note(db.DEMO_NOTE) == 20
     assert planned_ev_from_note("guests coming, about 30 kWh more") == 0
     assert planned_ev_from_note("") == 0 and planned_ev_from_note(None) == 0
+
+
+def test_refused_photo_stops_the_run_even_for_the_model(conn, tmp_path, monkeypatch):
+    """Gemini path: after a refused photo, get_cycle_usage refuses, so no plan from old data."""
+    from tools.registry import ToolContext, dispatch
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    photo = tmp_path / "blue.jpg"
+    photo.write_bytes(b"\xff\xd8\xff fake")
+    ctx = ToolContext(conn=conn, as_of=AS_OF, vision_client=Vision(
+        {"readable": False, "reading_digits": "", "confidence": 0.0, "source_kind": "other", "notes": "solid blue"}))
+    ctx.photos.add(str(photo))
+    assert dispatch(ctx, "read_meter_photo", {"household_id": "DEMO-1", "photo_path": str(photo)})["ok"] is False
+    stop = dispatch(ctx, "get_cycle_usage", {"household_id": "DEMO-1"})
+    assert stop["ok"] is False and "STOP" in stop["error"]

@@ -2,7 +2,7 @@
 
 ## Done
 - [~] Build step 11 · deploy prep done, deploy itself is Samira's (needs her GitHub login): `docs/deploy.md` has the click-by-click steps (share.streamlit.io, Python 3.12, `GEMINI_API_KEY` + `GEMINI_MODEL` in Secrets, make the app public under Sharing). Verified a **fresh Python 3.12 venv** installs `requirements.txt` with no `packages.txt`, the app boots, seeds SQLite from the committed CSVs, and DEMO-1 runs to the PDF download (headless browser, deterministic mode since the sandbox has no Gemini access). Seed DB now built in a temp file and moved into place (no half-written DB if two judges open it at once); `.streamlit/config.toml` (5 MB uploads, headless); `.streamlit/secrets.toml` gitignored. App now says honestly when reminders could not be delivered.
-- Meter reader prompt classifies the picture first (meter / company app / other): a screenshot of our own app was being read as 18,936 kWh.
+- Meter reader prompt classifies the picture first (meter face / company app / other): a screenshot of our own app was being read as 18,936 kWh. First wording was too strict (m08, a clean synthetic meter face, was refused), so "meter face, photo or clear picture" counts. A refused photo now stops the run like a refused typed reading.
 - [x] Build step 10 · robustness and live-test hardening (Samira, 5 Dec):
   - **Gemini retry/backoff** (`agent/llm.py::generate`): each round tries every model (separate free quotas); if all are rate-limited (429), busy (5xx) or unreachable, wait 4 s then 12 s and retry before giving up.
   - **Deterministic fallback agent** (`agent/fallback.py`, new): if Gemini still can't be reached (no key, quota, network), the run finishes with the same tools in a fixed order through the same `dispatch`, so the approval gate and the numbers rule still hold. Template messages from tool figures; planned EV kWh read from the note; Approve → log_plan + reminders/schedules, Edit → re-plan with the note's avoid list, Reject → nothing sent. The app shows a yellow "deterministic mode" banner. A missing key now gives a working demo instead of an error. @GhaziAldweik please review.
@@ -48,7 +48,7 @@
   - `tools/weather.py::get_range`: live Open-Meteo for a whole billing cycle (observed days + forecast in one call), so the DEMO-1 date (26 Nov) works with real weather.
 - [~] Build step 8 · `app.py` Streamlit judge UI (first version): pick a household (DEMO-1 default), optional typed reading or photo upload, "Run the agent", every tool call shown as a step, approval card with forecast / JD at risk / plan / JD and CO2 saved and Approve / Edit / Reject buttons, then the ntfy link where the reminders arrived. Each browser session gets its own copy of the seeded DB. Reads `GEMINI_API_KEY` from `.env` or Streamlit secrets. Smoke test `tests/test_app.py`. **Not yet clicked through with the real model.** Report download comes with step 9.
 - Emission factor source fixed in `data/tariffs.json`: Ember 2020 (≈435 g CO2e/kWh, as cited in our Phase 1 proposal).
-- pytest: 215 passed, 5 skipped here (the 5 live tests run on Samira's PC).
+- pytest: 216 passed, 5 skipped here (the 5 live tests run on Samira's PC).
 
 ## In progress
 - Live re-run of DEMO-1 to confirm approved plans now send real reminders every time.

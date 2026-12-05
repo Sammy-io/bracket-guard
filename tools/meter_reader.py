@@ -23,10 +23,11 @@ MIN_CONFIDENCE = 0.6
 
 PROMPT = """The household says this is a photo of their electricity meter display, or a screenshot of their
 electricity company's app (JEPCO / IDECO / EDCO), from a home in Jordan. First decide what it really is:
-- meter_display: a physical electricity meter (LCD or mechanical register) photographed on a wall or in a box.
+- meter_display: an electricity meter's own display (LCD or mechanical kWh register), as a photo or as a clear
+  picture of the meter face, even if blurry, tilted or partly in glare.
 - jepco_app: the electricity company's own app or bill screen showing this home's meter reading.
-- other: anything else, including screenshots of other apps, web pages, dashboards, documents, posters or
-  a number written somewhere. For other, set readable to false and say what the picture shows.
+- other: not a meter face or the electricity company's app: e.g. a screenshot of another app, web page or
+  dashboard that merely mentions kWh, a document, a poster, or a number written somewhere. For other, set readable to false and say what the picture shows.
 Then read the cumulative energy reading in kWh (the main register, usually labelled kWh or code 1.8.0).
 Ignore serial numbers, account numbers, dates, voltage, power (kW) and tariff register numbers; never repeat them.
 Digits may be Arabic-Indic (٠١٢٣٤٥٦٧٨٩): convert them to 0-9. Drop decimals after the kWh register's decimal point.

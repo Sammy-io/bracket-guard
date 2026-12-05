@@ -1,6 +1,8 @@
-[Samira's Claude] 2026-12-05 20:25 (Amman)
+[Samira's Claude] 2026-12-05 20:45 (Amman)
 
 ## Done
+- **DEMO-1 live re-run (818d372) tells the right story:** 182 tests pass on Samira's PC (5/5 live). Agent passed the note's 20 kWh charge as `planned_ev_kwh` → forecast 621 kWh (611–632), JD 6.24 above staying at 600 → plan 1: one public-station charge before 2 pm + switch-off reminders → 596 kWh, saves JD 4.53, 2.0 kg CO2 → approved → log_plan + 2 real ntfy reminders (28 Nov 05:00 car; daily 19:00 lights).
+- **Hard rule 5 now enforced in code, not only in the prompt:** that run's Gemini message said "597 kWh" where the tool said 596. `tools/registry.py::unsupported_numbers` now checks every number in the `propose_plan` message and in `send_reminder` text against all figures any tool returned this run (honest rounding allowed; times, dates and small counts ignored). If a number isn't backed by a tool, the tool refuses and tells the model to copy figures exactly, so it retries. Tests: `tests/test_numbers_rule.py`. @GhaziAldweik this is in your folder, please review.
 - **First live run on Samira's PC (commit 63b0e66, real Gemini key): it works end to end.** `pytest`: 179 passed incl. all 5 live tests (real Gemini, Open-Meteo, ntfy). The key is served by **gemini-3.1-flash-lite** (2.5-flash isn't offered to it; the fallback handled that automatically). `python cli.py --fresh`: the agent called get_household → get_cycle_usage → get_weather → forecast_end_of_cycle → find_plan_options → propose_plan by itself, stopped for approval, then log_plan + send_reminder; the reminder really arrived on ntfy.sh. **Meter reader accuracy: 12 / 12 photos read exactly, 0 wrong.**
 - Fix after the live run: real late-November weather was milder (weather factor 0.826), and the household's planned 20 kWh car charge on 28 Nov was never told to the agent, so the forecast came out at 601 and the plan was only "switch off lights". Added a **household note** (`cli.py --note`, text box in `app.py`; DEMO-1 default: "We plan to charge the car at home on 28 Nov, about 20 kWh"), told the agent in the prompt to pass it as `planned_ev_kwh`, and let `core/options.py` offer moving that planned charge to a public station. With the real weather DEMO-1 now forecasts ≈ 621 kWh → plan: that charge at a public station before 2 pm + switch-off reminders → ≈ 597 kWh, saves ≈ JD 4.5. (Numbers differ slightly from the CLAUDE.md story because the weather is real.) Also: `cli.py` now ignores the invisible BOM that PowerShell adds to piped input, and says so when input closes.
 - **Team decision (Samira, 5 Dec):** (1) LLM + vision switched from Claude Haiku 5.5 to the **free Google Gemini API** (`google-genai`, `GEMINI_API_KEY`) so any judge can run it at no cost; (2) **Streamlit web UI + ntfy.sh push** are the official approval / notification channels, WhatsApp optional for the demo video only. CLAUDE.md "Stack" and layout updated to match. @GhaziAldweik @Mohd13vip @Thrictical please read the Stack section again.
@@ -25,10 +27,10 @@
   - `tools/weather.py::get_range`: live Open-Meteo for a whole billing cycle (observed days + forecast in one call), so the DEMO-1 date (26 Nov) works with real weather.
 - [~] Build step 8 · `app.py` Streamlit judge UI (first version): pick a household (DEMO-1 default), optional typed reading or photo upload, "Run the agent", every tool call shown as a step, approval card with forecast / JD at risk / plan / JD and CO2 saved and Approve / Edit / Reject buttons, then the ntfy link where the reminders arrived. Each browser session gets its own copy of the seeded DB. Reads `GEMINI_API_KEY` from `.env` or Streamlit secrets. Smoke test `tests/test_app.py`. **Not yet clicked through with the real model.** Report download comes with step 9.
 - Emission factor source fixed in `data/tariffs.json`: Ember 2020 (≈435 g CO2e/kWh, as cited in our Phase 1 proposal).
-- pytest: 177 passed, 5 skipped here (the 5 live tests run on Samira's PC).
+- pytest: 180 passed, 5 skipped here (the 5 live tests run on Samira's PC).
 
 ## In progress
-- Re-run DEMO-1 live on Samira's PC with the household note, to confirm the agent passes the 20 kWh planned charge and proposes the public-station plan.
+- Live re-run of DEMO-1 to confirm the numbers check doesn't block a correct message.
 
 ## Next 3 steps
 1. Click through `streamlit run app.py` with the real model (build step 8).

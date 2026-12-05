@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -39,6 +40,7 @@ class ToolContext:
     awaiting_plan_id: int | None = None              # set by propose_plan: loop must stop
     photos: set = field(default_factory=set)         # photo paths the household actually sent
     vision_client: Any = None
+    figures: set = field(default_factory=set)        # every number a tool returned (hard rule 5)
 
 
 def _obj(props: dict, required: list[str]) -> dict:
@@ -234,12 +236,70 @@ def t_options(ctx, household_id):
                                          "co2_kg_saved")} for p in res["plans"]]}
 
 
+# --- hard rule 5: numbers in household-facing text must come from tool results -------------
+_TIME = re.compile(r"\b\d{1,2}:\d{2}\b|\b\d{1,2}\s*(?:am|pm)\b|\b\d{4}-\d{2}-\d{2}\b", re.I)
+_NUM = re.compile(r"(?<![\w.])\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?<![\w.])\d+(?:\.\d+)?")
+SMALL_FREE = 31          # day numbers, hours, counts ("2 hours", "28 Nov") are not computed figures
+
+
+def _numbers_in(obj, out: set) -> set:
+    if isinstance(obj, bool):
+        return out
+    if isinstance(obj, set):
+        out |= obj
+    elif isinstance(obj, (int, float)):
+        out.add(float(obj))
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            _numbers_in(v, out)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            _numbers_in(v, out)
+    elif isinstance(obj, str):
+        for m in _NUM.findall(obj):
+            out.add(float(m.replace(",", "")))
+    return out
+
+
+def _matches(value: float, known: set) -> bool:
+    for k in known:
+        for nd in (0, 1, 2, 3):
+            if abs(round(k, nd) - value) < 1e-9 or abs(round(k * 1000) - value) < 1e-9:  # JD 0.103 = 103 fils
+                return True
+    return False
+
+
+def unsupported_numbers(text: str, *sources) -> list[str]:
+    """Numbers in text that no tool result gives (allowing honest rounding). Times/dates are ignored."""
+    known: set = set()
+    for src in sources:
+        _numbers_in(src, known)
+    bad = []
+    for m in _NUM.findall(_TIME.sub(" ", text or "")):
+        v = float(m.replace(",", ""))
+        if v.is_integer() and v <= SMALL_FREE:
+            continue
+        if not _matches(v, known):
+            bad.append(m)
+    return bad
+
+
+def _figure_sources(ctx, household_id, plan=None):
+    return [ctx.figures, ctx.usage.get(household_id), ctx.forecast.get(household_id),
+            ctx.weather.get(household_id), plan, db.get_household(ctx.conn, household_id)]
+
+
 def t_propose(ctx, household_id, plan_rank, message):
     if (miss := _need(ctx, ctx.options, household_id, "find_plan_options")):
         return miss
     plans = {p["rank"]: p for p in ctx.options[household_id]["plans"]}
     if plan_rank not in plans:
         return {"ok": False, "error": f"No plan with rank {plan_rank}. Ranks: {sorted(plans)}"}
+    bad = unsupported_numbers(message, *_figure_sources(ctx, household_id, plans[plan_rank]))
+    if bad:
+        return {"ok": False, "error": f"Your message has numbers that no tool returned: {', '.join(bad)}. "
+                "Copy every kWh / JD / kg CO2 figure exactly from the tool results (or leave it out) and "
+                "call propose_plan again."}
     u = ctx.usage[household_id]
     plan = {**plans[plan_rank], "message": message}
     res = db.create_plan(ctx.conn, household_id, u["cycle_start"], ctx.forecast[household_id], [plan])
@@ -255,6 +315,10 @@ def _gate(ctx, approved_plan_id) -> dict:
 
 def t_send_reminder(ctx, approved_plan_id, text, when=None):
     plan = _gate(ctx, approved_plan_id)
+    bad = unsupported_numbers(text, *_figure_sources(ctx, plan["household_id"], plan))
+    if bad:
+        return {"ok": False, "error": f"Reminder has numbers that no tool returned: {', '.join(bad)}. "
+                "Copy figures exactly from the tool results or leave them out."}
     body = f"{text} ({when})" if when else text
     sent = ctx.notifier(_household_topic(ctx, plan["household_id"]), body, title="Bracket Guard reminder")
     db.log_action(ctx.conn, plan["id"], "send_reminder", {"text": text, "when": when, "delivery": sent},
@@ -303,7 +367,10 @@ def dispatch(ctx: ToolContext, name: str, args: dict) -> dict:
         if plan and plan["status"] == "proposed":
             return {"ok": False, "error": "REFUSED: the household has not decided yet."}
     try:
-        return handler(ctx, **args)
+        result = handler(ctx, **args)
+        if isinstance(result, dict) and result.get("ok", True):
+            _numbers_in(result, ctx.figures)
+        return result
     except db.ApprovalError as exc:
         return {"ok": False, "error": f"REFUSED by the approval gate: {exc}"}
     except TypeError as exc:

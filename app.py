@@ -83,7 +83,7 @@ TOOL_LABELS = {
     "get_household": "Read the household profile", "record_reading": "Store the meter reading",
     "read_meter_photo": "Read the meter photo (Gemini vision)", "get_cycle_usage": "kWh used so far this cycle",
     "get_weather": "Live weather for Amman (Open-Meteo)", "forecast_end_of_cycle": "Forecast the end of the cycle",
-    "price_kwh": "Price on the subsidized tariff", "find_plan_options": "Find plans to stay under 600 kWh",
+    "price_kwh": "Price on the subsidized tariff", "get_ev_share": "Car's share of the meter (estimate)", "find_plan_options": "Find plans to stay under 600 kWh",
     "propose_plan": "Ask the head of household", "send_reminder": "Send a reminder (ntfy.sh push)",
     "schedule_device": "Record a device schedule", "log_plan": "Log the approved plan",
 }
@@ -112,6 +112,10 @@ def explain(tool: str, out: dict) -> str | None:
                     f"{out['weather_factor']} + EV {out['planned_ev_kwh']} = **{out['forecast_kwh']} kWh** "
                     f"(range {out['low']}–{out['high']}) → bill JD {out['bill_jd']:.2f}, "
                     f"JD {out['extra_jd_over_600']:.2f} more than at 600 kWh")
+        if tool == "get_ev_share":
+            return (f"Car ≈ **{out['ev_kwh']:.0f} kWh** ({out['ev_pct_kwh']:.0f}%) adds **JD {out['ev_jd']:.2f}** "
+                    f"({out['ev_pct_jd']:.0f}% of the bill): bill JD {out['bill_jd']:.2f} − JD "
+                    f"{out['bill_without_ev_jd']:.2f} without the car · estimate, not metered")
         if tool == "price_kwh":
             return (f"{out['kwh']} kWh → energy JD {out['energy_jd']:.2f} − support JD {out['support_jd']:.2f} = "
                     f"**JD {out['total_jd']:.2f}**")
@@ -161,7 +165,7 @@ def show_approval(result):
         st.markdown(f"- {a['title']}" + (f"  \n  <small>{a['how']}</small>" if a.get("how") else ""),
                     unsafe_allow_html=True)
     c1, c2, c3 = st.columns(3)
-    c1.metric("After the plan", f"{plan['kwh_after']:.0f} kWh")
+    c1.metric("After the plan", f"{plan['kwh_after']:.1f} kWh")
     c2.metric("Saves", f"JD {plan['saved_jd']:.2f}")
     c3.metric("CO2 saved", f"{plan['co2_kg_saved']:.1f} kg")
     if f.get("already_over_600"):
@@ -269,7 +273,7 @@ def show_dashboard(conn, hid, as_of):
                                                     scale=alt.Scale(domain=["Without the plan", "With the plan"],
                                                                     range=["#e67e22", "#27ae60"])))
         kwh = base.mark_bar().encode(y=alt.Y("kwh:Q", title="kWh"), tooltip=["case", "kwh"])
-        kwh_text = base.mark_text(dy=-8).encode(y="kwh:Q", text=alt.Text("kwh:Q", format=".0f"))
+        kwh_text = base.mark_text(dy=-8).encode(y="kwh:Q", text=alt.Text("kwh:Q", format=".1f"))
         r = _rules(float(ba["kwh"].max()), labels=False)
         c1.altair_chart(kwh + kwh_text + r if r is not None else kwh + kwh_text, use_container_width=True)
         jd = base.mark_bar().encode(y=alt.Y("jd:Q", title="JD (incl. public charging)"), tooltip=["case", "jd"])
@@ -293,11 +297,13 @@ def show_dashboard(conn, hid, as_of):
                         scale=alt.Scale(domain=["up to 300", "301–600", "over 600"],
                                         range=["#27ae60", "#e67e22", "#c0392b"])),
         tooltip=["label:N", "kwh:Q", "days:Q", "bill_jd:Q"])
-    r = _rules(float(hist["kwh"].max()))
+    r = _rules(float(hist["kwh"].max()), labels=False)
     st.altair_chart(bars + r if r is not None else bars, use_container_width=True)
     full = hist[~hist["partial"]]
-    if not full.empty:
-        st.caption(f"{len(full)} full months: {int((full['kwh'] > 600).sum())} over 600 kWh. "
+    if full.empty:
+        st.caption("No full months yet: only the current cycle so far. Dashed lines: 300 and 600 kWh.")
+    else:
+        st.caption(f"Dashed lines: 300 and 600 kWh. {len(full)} full months: {int((full['kwh'] > 600).sum())} over 600 kWh. "
                    f"Average {full['kwh'].mean():.0f} kWh, bills JD {full['bill_jd'].min():.2f}–{full['bill_jd'].max():.2f}.")
 
 

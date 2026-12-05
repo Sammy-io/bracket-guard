@@ -191,9 +191,8 @@ def build_report(conn, plan_id: int, out_path: str | Path | None = None) -> dict
         line(f"- {a['kind']}: {what}{when}{sent}")
 
     heading("Subsidized tariff used")
-    table([["Block", "JD per kWh"], ["1-300 kWh", "0.050"], ["301-600 kWh", "0.100"], ["above 600 kWh", "0.200"]],
-          [0.5, 0.5])
-    line("Monthly support: JD 2.5 (51-200 kWh), JD 2 (201-600 kWh), none above 600. Bill = energy - support.")
+    line("JD per kWh: 0.050 for 1-300 kWh, 0.100 for 301-600 kWh, 0.200 above 600 kWh (each block only for the kWh "
+         "inside it). Monthly support: JD 2.5 (51-200 kWh), JD 2 (201-600 kWh), none above 600. Bill = energy - support.")
 
     heading("Sources")
     pdf.set_font("Helvetica", "", 8)

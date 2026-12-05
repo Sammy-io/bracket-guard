@@ -105,3 +105,10 @@ def test_kinds_to_avoid_reads_edit_notes():
     assert kinds_to_avoid("please lower the heater more") == []
     assert set(kinds_to_avoid("no AC changes, keep the car at home")) == {"cooling_setpoint", "ev_public"}
     assert kinds_to_avoid("no changes, go back to place") == []
+
+
+def test_any_heater_means_both_heaters():
+    from core.options import kinds_to_avoid
+    assert set(kinds_to_avoid("don't touch any heater")) == {"heating_setpoint", "water_heater"}
+    assert set(kinds_to_avoid("leave all heaters alone")) == {"heating_setpoint", "water_heater"}
+    assert kinds_to_avoid("don't touch the heater") == ["heating_setpoint"]

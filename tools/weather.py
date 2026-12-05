@@ -11,7 +11,10 @@ heating below 18 °C, cooling above 24 °C.
 """
 from __future__ import annotations
 
+import csv
 import datetime as dt
+import time
+from pathlib import Path
 from typing import Any
 
 import requests
@@ -28,6 +31,51 @@ def degree_days(t_mean: float) -> tuple[float, float]:
     hdd = max(0.0, HEATING_BASE_C - t_mean)
     cdd = max(0.0, t_mean - COOLING_BASE_C)
     return round(hdd, 2), round(cdd, 2)
+
+
+HISTORY_CSV = Path(__file__).resolve().parents[1] / "data" / "weather_amman.csv"
+RETRY_WAIT = 1.5          # seconds before the one retry of a failed Open-Meteo call
+SLEEP = time.sleep        # tests replace this
+
+
+def _get(http, params, timeout):
+    """GET with one retry on network errors or 5xx; returns the response or raises RequestException."""
+    for attempt in (0, 1):
+        try:
+            resp = http.get(FORECAST_URL, params=params, timeout=timeout)
+            if resp.status_code < 500 or attempt == 1:
+                return resp
+        except requests.RequestException:
+            if attempt == 1:
+                raise
+        SLEEP(RETRY_WAIT)
+
+
+def from_history(start, end, today=None, path: Path = HISTORY_CSV) -> dict:
+    """Fallback when Open-Meteo is unreachable: the same calendar days from our stored 12 months
+    of observed Amman temperatures (data/weather_amman.csv, fetched from Open-Meteo). Never raises."""
+    try:
+        by_md = {}
+        with open(path, encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                by_md[row["date"][5:]] = row
+        s = start if isinstance(start, dt.date) else dt.date.fromisoformat(str(start))
+        e = end if isinstance(end, dt.date) else dt.date.fromisoformat(str(end))
+        today = today or dt.date.today()
+        days, d = [], s
+        while d <= e:
+            row = by_md.get(d.isoformat()[5:]) or by_md.get("02-28" if d.strftime("%m-%d") == "02-29" else "")
+            if row:
+                mean = float(row["t_mean"])
+                hdd, cdd = degree_days(mean)
+                days.append({"date": d.isoformat(), "t_min": float(row["t_min"]), "t_max": float(row["t_max"]),
+                             "t_mean": mean, "hdd": hdd, "cdd": cdd, "observed": d < today})
+            d += dt.timedelta(days=1)
+        if not days:
+            return _fail("No stored weather for those dates.")
+        return {"ok": True, "days": days, "source": "stored Amman history (live weather unreachable)"}
+    except (OSError, ValueError, KeyError) as exc:
+        return _fail(f"Stored weather unavailable ({type(exc).__name__}).")
 
 
 def _fail(msg: str) -> dict:
@@ -94,7 +142,7 @@ def get_forecast(days: int = 7, past_days: int = 0, timeout: float = 10.0,
     }
     http = session or requests
     try:
-        resp = http.get(FORECAST_URL, params=params, timeout=timeout)
+        resp = _get(http, params, timeout)
     except requests.RequestException as exc:
         return _fail(f"Weather service unreachable ({type(exc).__name__}). "
                      "The forecast can continue without the weather adjustment.")
@@ -135,7 +183,7 @@ def get_range(start, end, today=None, timeout: float = 10.0,
     }
     http = session or requests
     try:
-        resp = http.get(FORECAST_URL, params=params, timeout=timeout)
+        resp = _get(http, params, timeout)
     except requests.RequestException as exc:
         return _fail(f"Weather service unreachable ({type(exc).__name__}). "
                      "The forecast can continue without the weather adjustment.")

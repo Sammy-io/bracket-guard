@@ -182,13 +182,17 @@ def t_get_weather(ctx, household_id):
     latest = dt.date.fromisoformat(u["latest_on"])
     end = min(end, latest + dt.timedelta(days=15))    # Open-Meteo forecasts at most 16 days ahead
     res = weather.get_range(start, max(end, start), today=latest, session=ctx.weather_session)
-    if not res.get("ok"):
-        return res
+    source = "open-meteo (live)"
+    if not res.get("ok"):                 # live API down: same calendar days from stored Amman history
+        hist = weather.from_history(start, max(end, start), today=latest)
+        if not hist.get("ok"):
+            return res
+        res, source = hist, f"stored Amman history ({res['error'].split('.')[0]})"
     days = res["days"]
     past = [d for d in days if d["date"] < u["latest_on"]]
     future = [d for d in days if d["date"] >= u["latest_on"]]
     summary = {
-        "ok": True, "source": "open-meteo (live)",
+        "ok": True, "source": source,
         "past_days": len(past), "past_degree_days": round(sum(d["hdd"] + d["cdd"] for d in past), 1),
         "forecast_days": len(future), "forecast_degree_days": round(sum(d["hdd"] + d["cdd"] for d in future), 1),
         "past_mean_temp_c": round(sum(d["t_mean"] for d in past) / len(past), 1) if past else None,
@@ -216,7 +220,8 @@ def t_forecast(ctx, household_id, planned_ev_kwh=0.0):
     f.update(ok=True, household_id=household_id, cycle_end=u["cycle_end"],
              bill_jd=price(f["forecast_kwh"])["total_jd"],
              extra_jd_over_600=cost_of_crossing(f["forecast_kwh"]),
-             crosses_600=f["forecast_kwh"] > 600, range_crosses_600=f["high"] > 600)
+             crosses_600=f["forecast_kwh"] > 600, range_crosses_600=f["high"] > 600,
+             already_over_600=u["kwh_so_far"] > 600)
     ctx.forecast[household_id] = f
     return f
 

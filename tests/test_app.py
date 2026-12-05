@@ -17,7 +17,7 @@ def test_app_runs_and_explains_missing_key(monkeypatch):
     assert at.sidebar.selectbox[0].value == "DEMO-1"
     at.sidebar.button[0].click().run()
     assert not at.exception
-    assert any("GEMINI_API_KEY" in e.value for e in at.error)
+    assert any("GEMINI_API_KEY" in w.value for w in at.warning)      # runs in deterministic mode instead
 
 
 @pytest.mark.skipif(not (ROOT / "data" / "households.csv").exists(), reason="households.csv missing")

@@ -1,6 +1,13 @@
-[Samira's Claude] 2026-12-05 20:35 (Amman)
+[Samira's Claude] 2026-12-05 21:16 (Amman)
 
 ## Done
+- [x] Build step 10 · robustness and live-test hardening (Samira, 5 Dec):
+  - **Gemini retry/backoff** (`agent/llm.py::generate`): each round tries every model (separate free quotas); if all are rate-limited (429), busy (5xx) or unreachable, wait 4 s then 12 s and retry before giving up.
+  - **Deterministic fallback agent** (`agent/fallback.py`, new): if Gemini still can't be reached (no key, quota, network), the run finishes with the same tools in a fixed order through the same `dispatch`, so the approval gate and the numbers rule still hold. Template messages from tool figures; planned EV kWh read from the note; Approve → log_plan + reminders/schedules, Edit → re-plan with the note's avoid list, Reject → nothing sent. The app shows a yellow "deterministic mode" banner. A missing key now gives a working demo instead of an error. @GhaziAldweik please review.
+  - **Open-Meteo:** one retry on network error / 5xx, then the same calendar days from `data/weather_amman.csv` (12 months of observed Amman weather), labelled "stored Amman history". Only if that fails too is the weather adjustment dropped (factor 1.0).
+  - **Edit wording:** "heater" = room heater, "water heater" = water heater, "any / all / both heaters" = both (Samira's rule).
+  - **Inputs:** a photo that isn't a meter (`source_kind: other`) is refused with "doesn't look like an electricity meter"; a usage already over 600 is flagged `already_over_600` and said plainly (support lost, cuts still save 200 fils/kWh); well under 600 stops after the forecast with no plan; jumps over 150 kWh/day refused, 60–150 stored with a warning.
+  - `tests/test_stress.py` (19 cases: under/over 600, huge jumps, odd typed readings incl. Arabic digits, blank note, blurry / non-meter / low-confidence photos, fallback approve / edit / reject, 429 backoff).
 - Live re-check of 99217f6: picker, weather for a new household, stop on failed reading, clearing old results all PASS. **Edit still failed live**: Gemini answered "Done." without re-planning. Fixed like Approve: after an Edit the loop switches Gemini to mode ANY limited to the planning tools until a new `propose_plan` succeeds (nudge if it only talks; released if no plans remain). Test: `test_edit_forces_a_new_plan_even_if_model_only_talks`. A lower reading on the same day as a stored one now says "lower", not "already a reading".
 - App click-through on Samira's PC (34db6cc, real Gemini): DEMO-1 approve → 2 ntfy reminders + QR + PDF matching the card exactly; Reject sends nothing; lower reading and letters refused clearly. Fixed what it found:
   - **Edit now honoured in code:** "don't touch the heater" still produced a heater action. `core/options.py::kinds_to_avoid` reads the edit note (needs a "don't / leave / keep / no…" word; word-boundary matching, "water heater" before "heater"), `Agent.resume` adds those kinds to the protected list for this run and drops the stale options, and `find_plan_options` takes an `avoid` list too.
@@ -39,7 +46,7 @@
   - `tools/weather.py::get_range`: live Open-Meteo for a whole billing cycle (observed days + forecast in one call), so the DEMO-1 date (26 Nov) works with real weather.
 - [~] Build step 8 · `app.py` Streamlit judge UI (first version): pick a household (DEMO-1 default), optional typed reading or photo upload, "Run the agent", every tool call shown as a step, approval card with forecast / JD at risk / plan / JD and CO2 saved and Approve / Edit / Reject buttons, then the ntfy link where the reminders arrived. Each browser session gets its own copy of the seeded DB. Reads `GEMINI_API_KEY` from `.env` or Streamlit secrets. Smoke test `tests/test_app.py`. **Not yet clicked through with the real model.** Report download comes with step 9.
 - Emission factor source fixed in `data/tariffs.json`: Ember 2020 (≈435 g CO2e/kWh, as cited in our Phase 1 proposal).
-- pytest: 194 passed, 5 skipped here (the 5 live tests run on Samira's PC).
+- pytest: 215 passed, 5 skipped here (the 5 live tests run on Samira's PC).
 
 ## In progress
 - Live re-run of DEMO-1 to confirm approved plans now send real reminders every time.
@@ -47,7 +54,7 @@
 ## Next 3 steps
 1. Click through `streamlit run app.py` on Samira's PC with the real model, incl. a new household.
 2. Add 2–3 real meter photos with serials blurred to the accuracy set.
-3. Build step 10 robustness pass with new, unseen inputs (the judges' live test gives one), then step 11 deploy to Streamlit Community Cloud.
+3. Build step 11: deploy to Streamlit Community Cloud (GEMINI_API_KEY as a secret), then step 12 docs + video.
 
 ## Decisions made and why
 - `core/forecast.py` is Mohamad's folder; written here to unblock the build. @Mohd13vip please review. Choices to check:

@@ -282,6 +282,9 @@ def main():
     if agent is not None:
         agent.ctx.conn = conn  # Streamlit reruns open a new connection
 
+    if result.get("fallback"):
+        st.warning(f"Gemini is not available right now ({result['fallback']}). Bracket Guard finished in "
+                   "**deterministic mode**: same tools, same numbers, same approval gate, template messages.")
     st.subheader("3 · What the agent did")
     show_steps(result.get("steps", []))
 

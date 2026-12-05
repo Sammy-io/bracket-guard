@@ -61,6 +61,9 @@ class Agent:
         self._carry_out: int | None = None     # approved plan whose actions have not all run yet
         self._replan = False                   # after an Edit: a new plan must be proposed
         self._done_actions: set = set()
+        self.fallback_reason: str | None = None   # set when Gemini is unreachable: deterministic mode
+        self._request: tuple = ()
+        self._decision: tuple | None = None
         self.on_step = on_step or (lambda step: None)
 
     # ------------------------------------------------------------ public
@@ -77,6 +80,9 @@ class Agent:
             text += "No new reading; use the stored readings. "
         if note:
             text += f"Household note: {note}"
+        self._request, self._decision = (household_id, reading_kwh, note, photo_path), None
+        if self.fallback_reason:
+            return self._fall_back(self.fallback_reason)
         self._user(text)
         return self._loop()
 
@@ -87,6 +93,7 @@ class Agent:
             return {"status": "error", "error": "Record the decision with core.db.decide_plan first.",
                     "steps": self.steps}
         self.ctx.awaiting_plan_id = None
+        self._decision = (plan_id, decision, note)
         if decision == "approved":
             msg = (f"The head of household APPROVED plan {plan_id}. approved_plan_id={plan_id}. "
                    "Carry out the plan now: call log_plan, then send_reminder / schedule_device for each action.")
@@ -106,10 +113,39 @@ class Agent:
                    "then propose a new plan.")
         else:
             msg = f"The head of household REJECTED plan {plan_id}. Do not send anything. Confirm briefly."
+        if self.fallback_reason:
+            return self._fall_back(self.fallback_reason)
         self._user(msg)
         return self._loop()
 
     # ------------------------------------------------------------ internals
+
+    def _record(self, name: str, args: dict) -> dict:
+        out = dispatch(self.ctx, name, args)
+        step = {"tool": name, "input": args, "output": out}
+        self.steps.append(step)
+        self.on_step(step)
+        return out
+
+    def _fall_back(self, reason: str) -> dict:
+        """Gemini unreachable: finish this phase with the deterministic agent (same tools, same gate)."""
+        from agent.fallback import Fallback
+        self.fallback_reason = reason
+        self._pending_parts = []
+        fb = Fallback(self.ctx, self._record)
+        if self._decision:
+            plan_id, decision, note = self._decision
+            out = fb.resume(db.get_plan(self.ctx.conn, plan_id), decision, note)
+        else:
+            if not self._request:
+                return {"status": "error", "error": reason, "steps": self.steps, "fallback": reason}
+            out = fb.run(*self._request)
+        base = {"steps": self.steps, "model": "deterministic fallback", "fallback": reason}
+        if self.ctx.awaiting_plan_id is not None:
+            plan = db.get_plan(self.ctx.conn, self.ctx.awaiting_plan_id)
+            return {**base, "status": "awaiting_approval", "plan_id": plan["id"], "plan": plan,
+                    "message": plan["options"][0].get("message", "")}
+        return {**base, "status": "done", "message": out.get("message", "Done.")}
 
     def _must_act(self) -> bool:
         """After approval: log_plan and at least one reminder/schedule must have run."""
@@ -136,15 +172,15 @@ class Agent:
             config, forced = _tool_config(), _tool_config(force_actions=True)
             replan = _tool_config(force_replan=True)
         except llm.LLMUnavailable as exc:
-            return {"status": "error", "error": str(exc), "steps": self.steps}
+            return self._fall_back(str(exc))
 
         nudges = 0
         for _ in range(MAX_STEPS):
             try:
                 cfg = forced if self._must_act() else (replan if self._replan else config)
                 response, self.model = llm.generate(client, self.contents, cfg, self.model)
-            except llm.LLMUnavailable as exc:   # never crash (hard rule 6)
-                return {"status": "error", "error": f"Language model unavailable: {exc}", "steps": self.steps}
+            except llm.LLMUnavailable as exc:   # never crash (hard rule 6): finish without the model
+                return self._fall_back(str(exc))
             cand = (response.candidates or [None])[0]
             if cand is None or cand.content is None:
                 return {"status": "error", "error": "The model returned no answer (it may have been blocked).",

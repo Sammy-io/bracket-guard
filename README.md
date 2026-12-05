@@ -32,3 +32,8 @@ streamlit run app.py
 4. **Approve / Edit / Reject.** Approve sends real ntfy.sh reminders (link + QR code to open on a phone) and unlocks the **end-of-cycle PDF report** download. Reject sends nothing.
 
 The free Gemini tier allows a few runs a minute: if you see "quota", wait a minute and run again.
+
+### If something is down during a live test
+- Gemini rate limit: the app waits and retries automatically (a few seconds).
+- Gemini unreachable or no key: the app finishes in **deterministic mode** (yellow banner): same tools, same numbers, same approval gate, template messages.
+- Open-Meteo unreachable: the forecast uses the same days from stored Amman weather history (`data/weather_amman.csv`).

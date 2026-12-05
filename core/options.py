@@ -74,6 +74,9 @@ def kinds_to_avoid(note: str | None) -> list[str]:
     if not any(n in text for n in NEGATIONS):
         return []
     found = []
+    if re.search(r"\b(any|all|both|every)\s+(of\s+the\s+)?heaters?\b", text):   # "any heater", "all heaters"
+        found += ["heating_setpoint", "water_heater"]
+        text = re.sub(r"\b(water\s+)?heaters?\b", " ", text)
     for alias in sorted(PROTECT_ALIASES, key=len, reverse=True):     # "water heater" before "heater"
         pattern = r"\b" + re.escape(alias.replace("_", " ")) + r"s?\b"
         if re.search(pattern, text):

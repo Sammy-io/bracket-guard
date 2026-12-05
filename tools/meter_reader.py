@@ -54,6 +54,9 @@ def parse_answer(answer: dict) -> dict:
     if not answer.get("readable"):
         return _fail(f"I couldn't read the meter: {notes or 'unclear photo'}. "
                      "Please send a closer photo without glare, or type the number.")
+    if answer.get("source_kind") == "other":
+        return _fail("This doesn't look like an electricity meter or the JEPCO app. "
+                     "Please send a photo of the meter's kWh display, or type the number.")
     digits = str(answer.get("reading_digits", "")).strip()
     digits = digits.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")).replace(",", "").replace(" ", "")
     if "." in digits:

@@ -120,6 +120,22 @@ def test_weather_down_forecast_still_works(ctx):
             raise requests.ConnectionError("offline")
     ctx.weather_session = Down()
     dispatch(ctx, "get_cycle_usage", {"household_id": "DEMO-1"})
+    w = dispatch(ctx, "get_weather", {"household_id": "DEMO-1"})
+    assert w["ok"] and w["source"].startswith("stored Amman history")      # fallback, still real data
+    f = dispatch(ctx, "forecast_end_of_cycle", {"household_id": "DEMO-1"})
+    assert f["ok"] and f["weather_used"] is True
+
+
+def test_weather_down_and_no_history_forecast_still_works(ctx, monkeypatch):
+    class Down:
+        def get(self, *a, **k):
+            import requests
+            raise requests.ConnectionError("offline")
+    from tools import weather
+    monkeypatch.setattr(weather, "HISTORY_CSV", ROOT / "missing.csv")
+    monkeypatch.setattr(weather.from_history, "__defaults__", (None, ROOT / "missing.csv"))
+    ctx.weather_session = Down()
+    dispatch(ctx, "get_cycle_usage", {"household_id": "DEMO-1"})
     assert dispatch(ctx, "get_weather", {"household_id": "DEMO-1"})["ok"] is False
     f = dispatch(ctx, "forecast_end_of_cycle", {"household_id": "DEMO-1"})
     assert f["ok"] and f["weather_used"] is False
@@ -211,17 +227,17 @@ def test_quota_and_network_errors_are_messages(ctx):
     class Offline(ScriptedModel):
         def generate_content(self, model, contents, config):
             raise ConnectionError("down")
-    r = Agent(ctx.conn, AS_OF, client=Quota([])).run("DEMO-1")
-    assert r["status"] == "error" and "quota" in r["error"]
-    r = Agent(ctx.conn, AS_OF, client=Offline([])).run("DEMO-1")
-    assert r["status"] == "error" and "unreachable" in r["error"]
+    r = Agent(ctx.conn, AS_OF, client=Quota([]), weather_session=FakeWeather()).run("DEMO-1")
+    assert "quota" in r["fallback"] and r["status"] == "awaiting_approval"      # demo continues without Gemini
+    r = Agent(ctx.conn, AS_OF, client=Offline([]), weather_session=FakeWeather()).run("DEMO-1")
+    assert "unreachable" in r["fallback"]
 
 
 def test_missing_key_is_a_clear_error(ctx, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
-    r = Agent(ctx.conn, AS_OF).run("DEMO-1")
-    assert r["status"] == "error" and "GEMINI_API_KEY" in r["error"]
+    r = Agent(ctx.conn, AS_OF, weather_session=FakeWeather()).run("DEMO-1")
+    assert "GEMINI_API_KEY" in r["fallback"] and r["model"] == "deterministic fallback"
 
 
 def _proposed(ctx):

@@ -1,3 +1,29 @@
+[Samira's Claude] 2026-12-06 01:40 (Amman)
+
+## Done
+- **Warm editorial UI (Samira, 6 Dec 01:05).** No change to `core/`, tools, the agent loop or the approval gate; only `.streamlit/config.toml` and presentation code in `app.py`.
+  - Theme: limestone canvas #FAF8F5, ivory cards #FFFFFF with sand borders #E5DFD5, emerald #1B5E43 for primary actions and links, amber #D97706 for the 300 kWh step, terracotta #C2410C for the 600 kWh cliff; 10 px radius.
+  - Type: Plus Jakarta Sans (English) and IBM Plex Sans Arabic (Arabic RTL), loaded from Google Fonts; `font-variant-numeric: tabular-nums` on metrics, step list and the main area.
+  - Layout: masthead with the tariff scale as three chips (1–300 · 50 fils, 301–600 · 100, 600+ · 200 and support lost); metrics as calm white cards; numbered step rows (01, 02…) with check / error icons; alerts recoloured (emerald / amber / terracotta tints); emojis replaced by Material icons on buttons (Approve ✓, Edit, Reject ✕, Run, Start over, Download); neutral deltas without arrows; simulator cards 2 × 2 so Arabic numbers aren't cut.
+  - Charts (Altair, `styled()`): white panel, sand grid, muted axes, app fonts; measured = emerald, forecast = warm bronze, range = sand, with plan = soft emerald; threshold lines amber at 300 and terracotta at 600 (fixed colours, not a shared scale); before/after terracotta vs emerald; history by block emerald / amber / terracotta.
+  - Checked with screenshots in English and Arabic (agent tab, approval card, dashboard, simulator). 293 passed here.
+
+## In progress
+- PC + live check of the new look.
+
+## Next 3 steps
+1. Separate Gemini key for the live app, then a real phone voice note.
+2. Video (component 6).
+3. Committee read access to the private repo.
+
+## Decisions made and why
+- Colours in config.toml + one stylesheet in app.py, so Streamlit widgets and our cards share one palette; fonts via CSS @import because the theme can't fetch Google Fonts itself.
+
+## Blockers / questions for humans
+- Same as below.
+
+---
+
 [Samira's Claude] 2026-12-06 01:10 (Amman)
 
 ## Done

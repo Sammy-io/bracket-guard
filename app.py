@@ -51,7 +51,7 @@ from core.simulator import SimulatorError, ev_available_kwh, simulate  # noqa: E
 from reports.report import build_report  # noqa: E402
 
 st.set_page_config(page_title="Bracket Guard", page_icon="⚡", layout="centered")
-NEW = "➕ New household (your own numbers)"
+NEW = "+ New household (your own numbers)"
 
 
 # ------------------------------------------------------------------ language (English / العربية)
@@ -80,16 +80,69 @@ def tl(label: str) -> str:
     return LABELS_AR.get(label, label) if lang() == "ar" else label
 
 
+# Palette (also in .streamlit/config.toml): limestone canvas, ivory cards, sand borders,
+# emerald actions, amber at the 300 kWh step, terracotta at the 600 kWh cliff.
+EMERALD, EMERALD_SOFT, AMBER, TERRA = "#1B5E43", "#6E9C84", "#D97706", "#C2410C"
+SAND, INK, MUTED, LIMESTONE = "#E5DFD5", "#1F2A24", "#6B675F", "#FAF8F5"
+
+BASE_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap');
+:root { --bg-sand: #E5DFD5; --bg-ink: #1F2A24; --bg-muted: #6B675F; --bg-emerald: #1B5E43;
+        --bg-amber: #D97706; --bg-terra: #C2410C; }
+.block-container { padding-top: 3.4rem; max-width: 820px; }
+/* figures line up: kWh, JD and CO2 use tabular digits everywhere */
+.stApp [data-testid="stMain"], [data-testid="stMetricValue"], [data-testid="stMetricDelta"],
+.stApp [data-testid="stExpander"] summary, .stApp table { font-variant-numeric: tabular-nums; }
+/* masthead */
+.bg-masthead { border-bottom: 1px solid var(--bg-sand); padding-bottom: 1.1rem; margin-bottom: 0.6rem; }
+.bg-eyebrow { font-size: 0.74rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--bg-emerald);
+              font-weight: 600; margin-bottom: 0.35rem; }
+.bg-title { font-size: 2.3rem; font-weight: 700; letter-spacing: -0.025em; color: var(--bg-ink); line-height: 1.1; }
+.bg-title span { color: var(--bg-muted); font-weight: 500; }
+.bg-lede { color: var(--bg-muted); font-size: 1.0rem; margin-top: 0.45rem; max-width: 60ch; }
+.bg-scale { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.8rem; }
+.bg-chip { font-size: 0.78rem; padding: 0.2rem 0.6rem; border-radius: 999px; border: 1px solid var(--bg-sand);
+           background: #FFFFFF; color: var(--bg-ink); font-variant-numeric: tabular-nums; }
+.bg-chip b { font-weight: 600; }
+.bg-chip.amber { border-color: #F1D3A6; color: #92400E; }
+.bg-chip.terra { border-color: #EEC2AE; color: #9A3412; }
+/* headings */
+.stApp h2, .stApp h3 { letter-spacing: -0.015em; color: var(--bg-ink); }
+[data-testid="stSidebar"] h2 { font-size: 0.8rem; letter-spacing: 0.1em; text-transform: uppercase;
+                               color: var(--bg-emerald); font-weight: 600; padding-top: 0.6rem; }
+/* summary cards */
+[data-testid="stMetric"] { background: #FFFFFF; border: 1px solid var(--bg-sand); border-radius: 12px;
+                           padding: 0.85rem 1rem 0.75rem; }
+[data-testid="stMetricLabel"] p { color: var(--bg-muted); font-size: 0.8rem; font-weight: 500; }
+[data-testid="stMetricValue"] { letter-spacing: -0.02em; }
+/* step list and boxes */
+.stApp [data-testid="stExpander"] details { background: #FFFFFF; border: 1px solid var(--bg-sand); border-radius: 10px; }
+.stApp [data-testid="stExpander"] summary p { font-size: 0.92rem; }
+.stApp [data-testid="stAlertContainer"] { border-radius: 10px; border: 1px solid var(--bg-sand); background: #FFFFFF; color: var(--bg-ink); }
+.stApp [data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) { background: #EEF5F0; border-color: #CFE3D7; color: #14432F; }
+.stApp [data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) { background: #FDF6E7; border-color: #F1D9A8; color: #7C3A06; }
+.stApp [data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) { background: #FBEFE9; border-color: #EEC2AE; color: #8A2E0B; }
+.stApp blockquote { border-left: 3px solid var(--bg-emerald); background: #FFFFFF; padding: 0.6rem 1rem;
+                    border-radius: 0 10px 10px 0; color: var(--bg-ink); }
+.stApp hr { border-color: var(--bg-sand); }
+.stTabs [data-baseweb="tab"] p { font-weight: 600; }
+</style>
+"""
+
 RTL_CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700&display=swap');
-.stApp, .stApp p, .stApp li, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp button,
-.stApp input, .stApp textarea, [data-testid="stSidebar"] { font-family: 'Tajawal', sans-serif; }
+.stApp p, .stApp li, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp button, .stApp input, .stApp textarea,
+.stApp [data-testid="stMarkdownContainer"], .bg-title, .bg-lede, .bg-eyebrow, [data-testid="stMetricValue"] {
+  font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', system-ui, sans-serif; }
+.bg-eyebrow { letter-spacing: 0; }
+[data-testid="stSidebar"] h2 { letter-spacing: 0; }
 .stApp [data-testid="stMain"], [data-testid="stSidebar"], .stApp [data-testid="stMarkdownContainer"],
 .stApp [data-testid="stMetric"], .stApp [data-testid="stAlert"], .stApp [data-testid="stExpander"] summary,
 .stApp input, .stApp textarea { direction: rtl; text-align: right; }
 .stApp ul, .stApp ol { padding-right: 1.4em; padding-left: 0; }
-.stApp blockquote { border-left: none; border-right: 4px solid #ccc; padding-right: 1em; }
+.stApp li, .stApp li p { direction: rtl; text-align: right; }
+.stApp blockquote { border-left: none; border-right: 3px solid #1B5E43; border-radius: 10px 0 0 10px; }
 /* numbers in raw tool data, charts and slider tracks stay left-to-right */
 .stApp [data-testid="stJson"], .stApp .vega-embed, .stApp code,
 .stApp [data-testid="stSlider"] [data-baseweb="slider"], .stApp [data-testid="stSliderTickBar"] { direction: ltr; text-align: left; }
@@ -180,7 +233,7 @@ def explain(tool: str, out: dict) -> str | None:
             return f"{out['people']} people · EV: {'yes' if out['has_ev'] else 'no'} · protected: {out['protected'] or 'none'}"
         if tool == "record_reading":
             return (f"Stored {out.get('reading_kwh', '')} kWh on {out.get('read_on', '')} after the sanity checks."
-                    + (f"  \n⚠️ {out['warning']}" if out.get("warning") else ""))
+                    + (f"  \n**Note:** {out['warning']}" if out.get("warning") else ""))
         if tool == "read_meter_photo":
             return f"Read **{out['reading_kwh']:,.0f} kWh** (confidence {out.get('confidence', '?')}); photo deleted after reading."
         if tool == "read_voice_note":
@@ -234,7 +287,7 @@ def explain_ar(tool: str, out: dict) -> str | None:
             return f"{out['people']} أشخاص · سيارة كهربائية: {'نعم' if out['has_ev'] else 'لا'} · ممنوع نلمس: {prot}"
         if tool == "record_reading":
             return (f"انحفظت القراءة {out.get('reading_kwh', '')} kWh بتاريخ {out.get('read_on', '')} بعد فحص المنطقية."
-                    + (f"  \n⚠️ {out['warning']}" if out.get("warning") else ""))
+                    + (f"  \n**تنبيه:** {out['warning']}" if out.get("warning") else ""))
         if tool == "read_meter_photo":
             return f"القراءة **{out['reading_kwh']:,.0f} kWh** (الثقة {out.get('confidence', '?')})؛ انحذفت الصورة بعد القراءة."
         if tool == "read_voice_note":
@@ -286,8 +339,9 @@ def show_steps(steps):
     cut = next((i for i, s in enumerate(steps) if s["tool"] == "switch_to_fallback"), None)
     if cut is not None:
         reason = steps[cut]["output"].get("reason", "")
-        with st.expander(tr(f"⏸️ {cut} step(s) before Gemini stopped ({reason}); the same tools ran again below",
-                            f"⏸️ {cut} خطوة قبل ما يوقف Gemini ({reason_text(reason)})؛ نفس الأدوات انعادت تحت")):
+        with st.expander(tr(f"{cut} step(s) before Gemini stopped ({reason}); the same tools ran again below",
+                            f"{cut} خطوة قبل ما يوقف Gemini ({reason_text(reason)})؛ نفس الأدوات انعادت تحت"),
+                         icon=":material/pause_circle:"):
             for s in steps[:cut]:
                 st.markdown(f"- {tool_label(s['tool'])}")
         steps = steps[cut + 1:]
@@ -295,9 +349,10 @@ def show_steps(steps):
         out = s["output"] if isinstance(s["output"], dict) else {"ok": True}
         ok = out.get("ok", True)
         line = explain(s["tool"], out) if ok else None
-        with st.expander(f"{'✅' if ok else '⚠️'} {i}. {tool_label(s['tool'])}"
+        with st.expander(f"{i:02d}  {tool_label(s['tool'])}"
                          + (f" — {re.sub(r'[*]', '', line)[:70]}…" if line and len(line) > 70 else
-                            (f" — {re.sub(r'[*]', '', line)}" if line else "")), expanded=not ok):
+                            (f" — {re.sub(r'[*]', '', line)}" if line else "")), expanded=not ok,
+                         icon=":material/check_circle:" if ok else ":material/error:"):
             if not ok:
                 st.warning(out.get("error"))
             if line:
@@ -308,10 +363,10 @@ def show_steps(steps):
 def show_approval(result):
     plan = result["plan"]["options"][0]
     f = result["plan"]["forecast"]
-    st.subheader(tr("🛑 Approval needed", "🛑 بدنا موافقتك"))
+    st.subheader(tr("Approval needed", "بدنا موافقتك"))
     c1, c2, c3 = st.columns(3)
     c1.metric(tr("Forecast", "التوقع"), f"{f['forecast_kwh']:.0f} kWh",
-              tr("range", "المدى") + f" {f['low']:.0f}–{f['high']:.0f}", delta_color="off")
+              tr("range", "المدى") + f" {f['low']:.0f}–{f['high']:.0f}", delta_color="off", delta_arrow="off")
     c2.metric(tr("Bill if nothing changes", "الفاتورة إذا ما تغيّر إشي"), jd(f['bill_jd']))
     c3.metric(tr("Extra for going over 600", "الزيادة لأنك فوق 600"), jd(f['extra_jd_over_600']))
     st.markdown(tr("**Proposed plan**", "**الخطة المقترحة**"))
@@ -346,16 +401,16 @@ def show_ev_share(ev: dict, compact: bool = False):
     """The car's share of the shared house meter. Always labelled as an estimate."""
     if not ev or not ev.get("ok"):
         return
-    st.markdown(tr("**🚗 Car charging on the house meter (estimate)**", "**🚗 شحن السيارة على عداد البيت (تقدير)**"))
+    st.markdown(tr("**Car charging on the house meter (estimate)**", "**شحن السيارة على عداد البيت (تقدير)**"))
     c1, c2, c3 = st.columns(3)
     c1.metric(tr("Car kWh this cycle", "kWh السيارة بهالدورة"), f"{ev['ev_kwh']:.0f} kWh",
-              f"{ev['ev_pct_kwh']:.0f}% " + tr("of the meter", "من العداد"), delta_color="off")
+              f"{ev['ev_pct_kwh']:.0f}% " + tr("of the meter", "من العداد"), delta_color="off", delta_arrow="off")
     c2.metric(tr("Car's share of the bill", "حصة السيارة من الفاتورة"), jd(ev['ev_jd']),
-              f"{ev['ev_pct_jd']:.0f}% " + tr("of the bill", "من الفاتورة"), delta_color="off")
+              f"{ev['ev_pct_jd']:.0f}% " + tr("of the bill", "من الفاتورة"), delta_color="off", delta_arrow="off")
     c3.metric(tr("What each car kWh really costs", "كم بتكلف كل kWh للسيارة فعلياً"),
               f"{ev['ev_fils_per_kwh']} " + tr("fils", "فلس"),
               tr("pushes the home over 600", "بتطلّع البيت فوق 600") if ev["ev_pushes_over_600"] else "",
-              delta_color="off")
+              delta_color="off", delta_arrow="off")
     if lang() == "ar":
         if not compact:
             st.caption(f"على عداد خاص للسيارة بسعر خارج الذروة (05:00–14:00) نفس الكمية بتكلف "
@@ -380,16 +435,32 @@ def _latest_output(result, tool):
     return None
 
 
+def styled(chart):
+    """Calm chart styling that matches the page: sand grid, muted axes, the app's fonts."""
+    font = "IBM Plex Sans Arabic" if lang() == "ar" else "Plus Jakarta Sans"
+    return (chart.properties(background="#FFFFFF", padding={"left": 8, "right": 8, "top": 10, "bottom": 6})
+            .configure(font=font)
+            .configure_view(strokeWidth=0)
+            .configure_axis(labelColor=MUTED, titleColor=MUTED, domainColor=SAND, tickColor=SAND,
+                            gridColor="#EFEAE2", labelFontSize=11, titleFontSize=11, titleFontWeight=500)
+            .configure_legend(labelColor=INK, titleColor=MUTED, labelFontSize=11, symbolStrokeWidth=2)
+            .configure_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4))
+
+
 def _rules(y_max, labels=True):
     t = pd.DataFrame([{**r, "label": tl(r["label"])} for r in THRESHOLDS if r["kwh"] <= y_max * 1.15])
     if t.empty:
         return None
-    rule = alt.Chart(t).mark_rule(strokeDash=[6, 4], color="#c0392b").encode(y="kwh:Q")
-    if not labels:
-        return rule
-    text = alt.Chart(t).mark_text(align="left", dx=4, dy=-6, color="#c0392b", fontSize=11).encode(
-        y="kwh:Q", text="label:N", x=alt.value(4))
-    return rule + text
+    # fixed colours per line (not an encoded scale, which layered charts would share with the data)
+    layers = []
+    for _, row in t.iterrows():
+        one = t[t["kwh"] == row["kwh"]]
+        colour = AMBER if row["kwh"] <= 300 else TERRA
+        layers.append(alt.Chart(one).mark_rule(strokeDash=[5, 4], strokeWidth=1.4, color=colour).encode(y="kwh:Q"))
+        if labels:
+            layers.append(alt.Chart(one).mark_text(align="left", dx=4, dy=-7, fontSize=11, fontWeight=600,
+                                                   color=colour).encode(y="kwh:Q", text="label:N", x=alt.value(4)))
+    return alt.layer(*layers)
 
 
 def show_dashboard(conn, hid, as_of):
@@ -409,7 +480,7 @@ def show_dashboard(conn, hid, as_of):
         if stored:
             plan, forecast = stored["options"][0], forecast or stored["forecast"]
 
-    st.subheader(f"📊 {hid} · " + tr("this billing cycle", "دورة الفاتورة الحالية"))
+    st.subheader(f"{hid} · " + tr("this billing cycle", "دورة الفاتورة الحالية"))
     if not usage or not usage.get("ok"):
         st.info(usage.get("error") if usage else tr("No readings yet.", "ما في قراءات لسا."))
     else:
@@ -419,7 +490,7 @@ def show_dashboard(conn, hid, as_of):
             y_max = float(pts["kwh"].max())
             colors = alt.Scale(domain=[tl(x) for x in ("Measured", "Forecast", "Forecast low", "Forecast high",
                                                          "With the plan")],
-                               range=["#145090", "#e67e22", "#f5cba7", "#f5cba7", "#27ae60"])
+                               range=[EMERALD, "#8A7A5C", "#D9CFBF", "#D9CFBF", EMERALD_SOFT])
             lines = alt.Chart(pts).mark_line(point=True).encode(
                 x=alt.X("date:T", title=None),
                 y=alt.Y("kwh:Q", title=tr("kWh this cycle (cumulative)", "kWh بهالدورة (تراكمي)")),
@@ -429,12 +500,13 @@ def show_dashboard(conn, hid, as_of):
                                          alt.value([3, 3]), alt.value([1, 0])),
                 tooltip=["series:N", "date:T", "kwh:Q"])
             rules = _rules(max(y_max, 600))
-            st.altair_chart((lines + rules) if rules is not None else lines, use_container_width=True)
+            st.altair_chart(styled((lines + rules) if rules is not None else lines), use_container_width=True,
+                            theme=None)
             c1, c2, c3 = st.columns(3)
             c1.metric(tr("Used so far", "المستهلك لحد هلّق"), f"{usage['kwh_so_far']:.0f} kWh",
-                      f"{usage['days_elapsed']} " + tr("days", "يوم"), delta_color="off")
+                      f"{usage['days_elapsed']} " + tr("days", "يوم"), delta_color="off", delta_arrow="off")
             c2.metric(tr("Forecast", "التوقع"), f"{forecast['forecast_kwh']:.0f} kWh",
-                      f"{forecast['low']:.0f}–{forecast['high']:.0f}", delta_color="off")
+                      f"{forecast['low']:.0f}–{forecast['high']:.0f}", delta_color="off", delta_arrow="off")
             c3.metric(tr("Bill if nothing changes", "الفاتورة إذا ما تغيّر إشي"), jd(forecast['bill_jd']))
         else:
             st.caption(tr(f"Used so far: {usage['kwh_so_far']:.0f} kWh in {usage['days_elapsed']} days. "
@@ -450,14 +522,15 @@ def show_dashboard(conn, hid, as_of):
         base = alt.Chart(ba).encode(x=alt.X("case:N", title=None, sort=None, axis=alt.Axis(labelAngle=0)),
                                     color=alt.Color("case:N", legend=None,
                                                     scale=alt.Scale(domain=[tl("Without the plan"), tl("With the plan")],
-                                                                    range=["#e67e22", "#27ae60"])))
+                                                                    range=[TERRA, EMERALD])))
         kwh = base.mark_bar().encode(y=alt.Y("kwh:Q", title="kWh"), tooltip=["case", "kwh"])
         kwh_text = base.mark_text(dy=-8).encode(y="kwh:Q", text=alt.Text("kwh:Q", format=".1f"))
         r = _rules(float(ba["kwh"].max()), labels=False)
-        c1.altair_chart(kwh + kwh_text + r if r is not None else kwh + kwh_text, use_container_width=True)
+        c1.altair_chart(styled(kwh + kwh_text + r if r is not None else kwh + kwh_text), use_container_width=True,
+                        theme=None)
         jd_bars = base.mark_bar().encode(y=alt.Y("jd:Q", title=tr("JD (incl. public charging)", "دينار (مع الشحن العام)")), tooltip=["case", "jd"])
         jd_text = base.mark_text(dy=-8).encode(y="jd:Q", text=alt.Text("jd:Q", format=".2f"))
-        c2.altair_chart(jd_bars + jd_text, use_container_width=True)
+        c2.altair_chart(styled(jd_bars + jd_text), use_container_width=True, theme=None)
         st.caption(tr("Dashed lines: 300 and 600 kWh. JD with the plan includes what the public charging costs.",
                       "الخطوط المتقطعة: 300 و600 kWh. الدينار مع الخطة بيشمل تكلفة الشحن بالمحطة العامة."))
 
@@ -477,10 +550,10 @@ def show_dashboard(conn, hid, as_of):
         x=alt.X("label:N", sort=None, title=None), y=alt.Y("kwh:Q", title="kWh"),
         color=alt.Color("block:N", title=tr("Tariff block", "شريحة التعرفة"),
                         scale=alt.Scale(domain=[tl("up to 300"), tl("301–600"), tl("over 600")],
-                                        range=["#27ae60", "#e67e22", "#c0392b"])),
+                                        range=[EMERALD, AMBER, TERRA])),
         tooltip=["label:N", "kwh:Q", "days:Q", "bill_jd:Q"])
     r = _rules(float(hist["kwh"].max()), labels=False)
-    st.altair_chart(bars + r if r is not None else bars, use_container_width=True)
+    st.altair_chart(styled(bars + r if r is not None else bars), use_container_width=True, theme=None)
     full = hist[~hist["partial"]]
     if full.empty:
         st.caption(tr("No full months yet: only the current cycle so far. Dashed lines: 300 and 600 kWh.",
@@ -499,7 +572,7 @@ def show_simulator(conn, hid, as_of):
     if h is None:
         return
     st.divider()
-    st.subheader(tr("🎛️ What if…? Try your own changes", "🎛️ شو لو…؟ جرّب تغييراتك"))
+    st.subheader(tr("What if…? Try your own changes", "شو لو…؟ جرّب تغييراتك"))
     result = st.session_state.get("result") if st.session_state.get("hid") == hid else None
     forecast = _latest_output(result, "forecast_end_of_cycle")
     live = forecast is not None
@@ -543,7 +616,8 @@ def show_simulator(conn, hid, as_of):
         st.caption(str(exc))
         return
 
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2 = st.columns(2)
+    c3, c4 = st.columns(2)
     c1.metric(tr("End of cycle", "آخر الدورة"), f"{sim['kwh_after']:.1f} kWh",
               (f"{sim['kwh_after'] - sim['baseline_kwh']:+.1f} kWh"
                if sim["kwh_after"] != sim["baseline_kwh"] else None), delta_color="inverse")
@@ -556,13 +630,13 @@ def show_simulator(conn, hid, as_of):
     if sim["under_limit"]:
         keep_en = f", and the JD {sim['support_jd']:g} monthly support is kept" if sim["support_jd"] else ""
         keep_ar = f"، والدعم الشهري {sim['support_jd']:g} دينار بيضل" if sim["support_jd"] else ""
-        st.success(tr(f"✅ Stays under 600 kWh ({abs(sim['kwh_to_limit']):.1f} kWh to spare): "
+        st.success(icon=":material/verified:", body=tr(f"Stays under 600 kWh ({abs(sim['kwh_to_limit']):.1f} kWh to spare): "
                       f"no 200-fils kWh{keep_en}.",
-                      f"✅ بتضل تحت 600 kWh (باقي {abs(sim['kwh_to_limit']):.1f} kWh): ما في kWh بـ200 فلس{keep_ar}."))
+                      f"بتضل تحت 600 kWh (باقي {abs(sim['kwh_to_limit']):.1f} kWh): ما في kWh بـ200 فلس{keep_ar}."))
     else:
-        st.error(tr(f"⚠️ Over the 600 kWh cliff by {sim['kwh_to_limit']:.1f} kWh: those kWh cost 200 fils "
+        st.error(icon=":material/warning:", body=tr(f"Over the 600 kWh cliff by {sim['kwh_to_limit']:.1f} kWh: those kWh cost 200 fils "
                     "and the JD 2 monthly support is lost.",
-                    f"⚠️ فوق حد 600 kWh بـ {sim['kwh_to_limit']:.1f} kWh: هدول سعرهم 200 فلس وبيروح الدعم الشهري 2 دينار."))
+                    f"فوق حد 600 kWh بـ {sim['kwh_to_limit']:.1f} kWh: هدول سعرهم 200 فلس وبيروح الدعم الشهري 2 دينار."))
     parts = [tr(f"weather {sim['weather_kwh']:+.1f}", f"الطقس {sim['weather_kwh']:+.1f}"),
              tr(f"car moved −{sim['ev_moved_kwh']:.1f}", f"السيارة −{sim['ev_moved_kwh']:.1f}"),
              tr(f"water heater −{sim['water_heater_cut_kwh']:.1f}", f"السخان −{sim['water_heater_cut_kwh']:.1f}"),
@@ -632,6 +706,24 @@ def create_new_household(conn, form) -> str | None:
 
 # ------------------------------------------------------------------ page
 
+def masthead() -> str:
+    """Title block with the tariff scale, so the 300 and 600 kWh lines are visible from the start."""
+    return (
+        '<div class="bg-masthead">'
+        f'<div class="bg-eyebrow">{tr("Team Emerald Energy · RoboCraft 2.0", "فريق Emerald Energy · RoboCraft 2.0")}</div>'
+        f'<div class="bg-title">Bracket Guard{tr("", " <span>· حارس الشريحة</span>")}</div>'
+        '<div class="bg-lede">' + tr(
+            "Keeps a Jordanian home under 600 kWh, the line where the bill jumps. "
+            "Nothing is sent until the head of household approves.",
+            "بيساعد البيت الأردني يضل تحت 600 kWh، الحد اللي بتقفز عنده الفاتورة. "
+            "ما بينبعت إشي قبل موافقة رب الأسرة.") + '</div>'
+        '<div class="bg-scale">'
+        f'<span class="bg-chip"><b>1–300</b> kWh · 50 {tr("fils", "فلس")}</span>'
+        f'<span class="bg-chip amber"><b>301–600</b> kWh · 100 {tr("fils", "فلس")}</span>'
+        f'<span class="bg-chip terra"><b>600+</b> kWh · 200 {tr("fils, support lost", "فلس، وبيروح الدعم")}</span>'
+        '</div></div>')
+
+
 def jd(x: float) -> str:
     return f"{x:.2f} دينار" if lang() == "ar" else f"JD {x:.2f}"
 
@@ -647,13 +739,10 @@ def save_upload(upload, default_name: str) -> str:
 def main():
     with st.sidebar:
         st.radio("Language · اللغة", list(LANGS), format_func=LANGS.get, horizontal=True, key="lang")
+    st.markdown(BASE_CSS, unsafe_allow_html=True)
     if lang() == "ar":
         st.markdown(RTL_CSS, unsafe_allow_html=True)
-    st.title("⚡ Bracket Guard" + tr("", " · حارس الشريحة"))
-    st.caption(tr("Keeps a Jordanian home under 600 kWh, the line where the bill jumps. "
-                  "Nothing is sent until the head of household approves.",
-                  "بيساعد البيت الأردني يضل تحت 600 kWh، الحد اللي بتقفز عنده الفاتورة. "
-                  "ما بينبعت إشي قبل موافقة رب الأسرة."))
+    st.markdown(masthead(), unsafe_allow_html=True)
     conn = session_conn()
 
     with st.sidebar:
@@ -662,7 +751,7 @@ def main():
                if (db.get_household(conn, i)["profile"] or {}).get("entered_by") != "judge"]
         options = ["DEMO-1"] + [i for i in ids if i != "DEMO-1"] + [NEW]   # stable list, so the choice survives reruns
         choice = st.selectbox(tr("Household", "البيت"), options, key="household_choice",
-                              format_func=lambda o: tr(o, "➕ بيت جديد (أرقامك أنت)") if o == NEW else o,
+                              format_func=lambda o: tr(o, "+ بيت جديد (أرقامك أنت)") if o == NEW else o,
                               help=tr("DEMO-1 is the case to try first. HH-01…HH-50 are synthetic households.",
                                       "DEMO-1 هي الحالة اللي بنجربها أول. HH-01…HH-50 بيوت وهمية."))
         is_new = choice == NEW
@@ -698,8 +787,10 @@ def main():
                              key=f"note_{lang()}_{hid}",
                              help=tr("e.g. a car charge they plan, guests coming, a trip away",
                                      "مثلاً شحنة سيارة مخططة، ضيوف جايين، سفرة"))
-        run = st.button(tr("Run the agent", "▶️ شغّل الوكيل"), type="primary", use_container_width=True)
-        if st.button(tr("Start over (fresh data)", "↺ ابدأ من جديد (بيانات جديدة)"), use_container_width=True):
+        run = st.button(tr("Run the agent", "شغّل الوكيل"), type="primary", use_container_width=True,
+                        icon=":material/play_arrow:")
+        if st.button(tr("Start over (fresh data)", "ابدأ من جديد (بيانات جديدة)"), use_container_width=True,
+                     icon=":material/restart_alt:"):
             keep = st.session_state.get("lang", "en")
             for k in list(st.session_state):
                 del st.session_state[k]
@@ -727,7 +818,7 @@ def main():
     if not run and st.session_state.get("result") and st.session_state.get("hid") not in (None, hid):
         for k in ("result", "agent", "approved_plan_id"):   # another household was picked: clear old results
             st.session_state.pop(k, None)
-    tab_agent, tab_dash = st.tabs([tr("🤖 Agent", "🤖 الوكيل"), tr("📊 Dashboard", "📊 لوحة الاستهلاك")])
+    tab_agent, tab_dash = st.tabs([tr("Agent", "الوكيل"), tr("Dashboard", "لوحة الاستهلاك")])
     with tab_dash:
         show_dashboard(conn, hid, as_of)
         show_simulator(conn, hid, as_of)
@@ -763,11 +854,11 @@ def agent_view(conn):
                                                  "مثلاً: لا تقربوا على الصوبة، أمي مريضة"))
         c1, c2, c3 = st.columns(3)
         decision = None
-        if c1.button(tr("✅ Approve", "✅ موافقة"), type="primary", use_container_width=True):
+        if c1.button(tr("Approve", "موافقة"), type="primary", use_container_width=True, icon=":material/check:"):
             decision = "approved"
-        if c2.button(tr("✏️ Edit", "✏️ تعديل"), use_container_width=True):
+        if c2.button(tr("Edit", "تعديل"), use_container_width=True, icon=":material/edit:"):
             decision = "edited"
-        if c3.button(tr("❌ Reject", "❌ رفض"), use_container_width=True):
+        if c3.button(tr("Reject", "رفض"), use_container_width=True, icon=":material/close:"):
             decision = "rejected"
         if decision == "edited" and not edit_note.strip():
             st.warning(tr("Type what to change first, then press Edit.", "اكتب شو بدك تغيّر أول، وبعدين اكبس تعديل."))
@@ -810,9 +901,9 @@ def agent_view(conn):
             delivered = sum(1 for o in pushes if o.get("ok") and o.get("notified", True))
             c1, c2 = st.columns([2, 1])
             if delivered:
-                c1.markdown(tr(f"📲 {delivered} reminder(s) were pushed live to **[{url}]({url})**. Open it in any "
+                c1.markdown(tr(f"{delivered} reminder(s) were pushed live to **[{url}]({url})**. Open it in any "
                                "browser, or scan the code with your phone (the ntfy app can also subscribe to it).",
-                               f"📲 انبعت {delivered} تذكير مباشرة على **[{url}]({url})**. افتحه بأي متصفح، "
+                               f"انبعت {delivered} تذكير مباشرة على **[{url}]({url})**. افتحه بأي متصفح، "
                                "أو امسح الرمز بتلفونك (وبتقدر تشترك فيه من تطبيق ntfy)."))
             else:
                 c1.warning(tr(f"The reminders could not be delivered just now (see the steps above). "
@@ -826,7 +917,8 @@ def agent_view(conn):
             rep = build_report(conn, pid)
             st.session_state[f"report_{pid}"] = rep
         if rep.get("ok"):
-            st.download_button(tr("⬇️ Download end-of-cycle PDF report", "⬇️ نزّل تقرير آخر الدورة (PDF، بالإنجليزي)"), data=rep["pdf"],
+            st.download_button(tr("Download end-of-cycle PDF report", "نزّل تقرير آخر الدورة (PDF، بالإنجليزي)"),
+                               icon=":material/download:", data=rep["pdf"],
                                file_name=Path(rep["path"]).name, mime="application/pdf",
                                type="primary", use_container_width=True)
         else:

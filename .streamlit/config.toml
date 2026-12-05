@@ -5,5 +5,28 @@ headless = true
 [browser]
 gatherUsageStats = false
 
+# Warm, editorial theme: limestone canvas, ivory cards, sand borders, emerald actions.
+# Amber (#D97706) marks the 300 kWh step, terracotta (#C2410C) the 600 kWh cliff.
+# Fonts are loaded in app.py (Plus Jakarta Sans; IBM Plex Sans Arabic for Arabic).
 [theme]
-primaryColor = "#145090"
+base = "light"
+primaryColor = "#1B5E43"
+backgroundColor = "#FAF8F5"
+secondaryBackgroundColor = "#F3EFE8"
+textColor = "#1F2A24"
+borderColor = "#E5DFD5"
+showWidgetBorder = true
+baseRadius = "10px"
+buttonRadius = "10px"
+linkColor = "#1B5E43"
+greenColor = "#1B5E43"
+orangeColor = "#D97706"
+redColor = "#C2410C"
+font = "'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif"
+headingFont = "'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif"
+headingFontWeights = [700, 650, 600]
+metricValueFontWeight = 650
+chartCategoricalColors = ["#1B5E43", "#D97706", "#C2410C", "#7A8B7F", "#B8A88A"]
+
+[theme.sidebar]
+backgroundColor = "#F3EFE8"

@@ -36,10 +36,16 @@ class Agent:
 
     # ------------------------------------------------------------ public
 
-    def run(self, household_id: str, reading_kwh: str | None = None, note: str | None = None) -> dict:
+    def run(self, household_id: str, reading_kwh: str | None = None, note: str | None = None,
+            photo_path: str | None = None) -> dict:
         text = (f"Today is {self.ctx.as_of.isoformat()}. Household {household_id}. ")
-        text += (f"New meter reading from the household: {reading_kwh}. " if reading_kwh
-                 else "No new reading; use the stored readings. ")
+        if photo_path:
+            self.ctx.photos.add(str(photo_path))
+            text += f"The household sent a meter photo: {photo_path}. "
+        elif reading_kwh:
+            text += f"New meter reading from the household: {reading_kwh}. "
+        else:
+            text += "No new reading; use the stored readings. "
         if note:
             text += f"Household note: {note}"
         self.messages.append({"role": "user", "content": text})

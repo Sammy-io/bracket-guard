@@ -23,7 +23,7 @@ from core import db
 from core.forecast import ForecastError, forecast_cycle
 from core.options import OptionsError, build_options
 from core.tariffs import TariffError, cost_of_crossing, next_threshold_kwh, price
-from tools import weather
+from tools import meter_reader, weather
 
 
 @dataclass
@@ -37,6 +37,8 @@ class ToolContext:
     forecast: dict = field(default_factory=dict)     # household_id -> forecast
     options: dict = field(default_factory=dict)      # household_id -> build_options result
     awaiting_plan_id: int | None = None              # set by propose_plan: loop must stop
+    photos: set = field(default_factory=set)         # photo paths the household actually sent
+    vision_client: Any = None
 
 
 def _obj(props: dict, required: list[str]) -> dict:
@@ -57,6 +59,10 @@ TOOLS: list[dict] = [
                            "reading_kwh": {"type": "string", "description": "The meter number as given"},
                            "read_on": {"type": "string", "description": "YYYY-MM-DD, optional"}},
                           ["household_id", "reading_kwh"])},
+    {"name": "read_meter_photo",
+     "description": "Read the kWh number from the household's meter photo (Claude vision). Returns the reading "
+                    "and confidence; then call record_reading with it. If it asks to confirm, ask the household.",
+     "input_schema": _obj({"household_id": HID, "photo_path": {"type": "string"}}, ["household_id", "photo_path"])},
     {"name": "get_cycle_usage",
      "description": "kWh used so far in the current billing cycle, days elapsed and days left, from stored readings.",
      "input_schema": _obj({"household_id": HID}, ["household_id"])},
@@ -138,6 +144,12 @@ def t_record_reading(ctx, household_id, reading_kwh, read_on=None):
         for table in (ctx.usage, ctx.weather, ctx.forecast, ctx.options):
             table.pop(household_id, None)   # new reading: earlier numbers are stale
     return res
+
+
+def t_read_meter_photo(ctx, household_id, photo_path):
+    if photo_path not in ctx.photos:
+        return {"ok": False, "error": "Unknown photo. Use the photo path given in the household's message."}
+    return meter_reader.read_meter(photo_path, client=ctx.vision_client)
 
 
 def t_get_cycle_usage(ctx, household_id):
@@ -270,6 +282,7 @@ def t_log_plan(ctx, approved_plan_id):
 
 HANDLERS = {
     "get_household": t_get_household, "record_reading": t_record_reading,
+    "read_meter_photo": t_read_meter_photo,
     "get_cycle_usage": t_get_cycle_usage, "get_weather": t_get_weather,
     "forecast_end_of_cycle": t_forecast, "price_kwh": t_price, "find_plan_options": t_options,
     "propose_plan": t_propose, "send_reminder": t_send_reminder,

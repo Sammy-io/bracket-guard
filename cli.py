@@ -5,6 +5,7 @@ Owner: Ghazi. Scaffolded by Samira's Claude in build step 7 (please review).
     python cli.py                                  # DEMO-1, stored readings, "today" = 26 Nov 2026
     python cli.py --household DEMO-1 --reading 18936
     python cli.py --household HH-07 --as-of 2026-11-26
+    python cli.py --photo data/meter_photos/demo1_18936.png
     python cli.py --fresh                          # rebuild bracket_guard.db from data/households.csv
 
 The approval point is a real prompt: nothing is sent until you type a, e or r.
@@ -79,6 +80,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Bracket Guard agent (terminal)")
     ap.add_argument("--household", default="DEMO-1")
     ap.add_argument("--reading", help="new meter reading (as the household typed it)")
+    ap.add_argument("--photo", help="meter photo to read (a copy is used; your file is not deleted)")
     ap.add_argument("--as-of", default=db.DEMO_AS_OF.isoformat(), help="'today' for the agent (YYYY-MM-DD)")
     ap.add_argument("--db", default=str(db.DEFAULT_DB))
     ap.add_argument("--fresh", action="store_true", help="rebuild the database from data/households.csv")
@@ -103,7 +105,18 @@ def main(argv=None) -> int:
 
     agent = Agent(conn, as_of=as_of, on_step=show_step)
     print(f"Bracket Guard · {args.household} · today = {as_of}")
-    result = agent.run(args.household, reading_kwh=args.reading)
+    photo = None
+    if args.photo:
+        import shutil
+        import tempfile
+        from pathlib import Path
+        src = Path(args.photo)
+        if not src.is_file():
+            print(f"Photo not found: {src}")
+            return 2
+        photo = str(Path(tempfile.mkdtemp()) / src.name)
+        shutil.copy(src, photo)          # the reader deletes its input after reading (privacy)
+    result = agent.run(args.household, reading_kwh=args.reading, photo_path=photo)
 
     while result["status"] == "awaiting_approval":
         show_plan(result)

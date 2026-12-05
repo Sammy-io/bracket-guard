@@ -47,13 +47,15 @@ def generate(client, contents, config, model_hint: str | None = None):
     from google.genai import errors
     candidates = ([model_hint] if model_hint else []) + [m for m in models() if m != model_hint]
     last = None
+    quota_hit = False
     for model in candidates:
         try:
             return client.models.generate_content(model=model, contents=contents, config=config), model
         except errors.APIError as exc:
             last = exc
-            if exc.code == 429:
-                raise LLMUnavailable("The free Gemini quota is used up for now. Wait a minute and try again.") from exc
+            if exc.code == 429:          # free tier: each model has its own per-minute quota
+                quota_hit = True
+                continue
             if exc.code in (401,) or (exc.code == 400 and "API key" in str(exc.message)):
                 raise LLMUnavailable("The Gemini API key was refused. Check GEMINI_API_KEY.") from exc
             if exc.code in MODEL_UNAVAILABLE_CODES:
@@ -61,4 +63,6 @@ def generate(client, contents, config, model_hint: str | None = None):
             raise LLMUnavailable(f"Gemini error {exc.code}: {exc.message}") from exc
         except Exception as exc:
             raise LLMUnavailable(f"Gemini unreachable ({type(exc).__name__}).") from exc
+    if quota_hit:
+        raise LLMUnavailable("The free Gemini quota is used up for now. Wait a minute and try again.") from last
     raise LLMUnavailable(f"No Gemini model available for this key (tried {', '.join(candidates)}): {last}")

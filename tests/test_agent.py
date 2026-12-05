@@ -222,3 +222,58 @@ def test_missing_key_is_a_clear_error(ctx, monkeypatch):
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     r = Agent(ctx.conn, AS_OF).run("DEMO-1")
     assert r["status"] == "error" and "GEMINI_API_KEY" in r["error"]
+
+
+def _proposed(ctx):
+    model = ScriptedModel([
+        reply(call("get_cycle_usage", household_id="DEMO-1")),
+        reply(call("forecast_end_of_cycle", household_id="DEMO-1")),
+        reply(call("find_plan_options", household_id="DEMO-1")),
+        reply(call("propose_plan", household_id="DEMO-1", plan_rank=1, message="Stay under 600 kWh?")),
+    ])
+    agent = Agent(ctx.conn, AS_OF, client=model, notifier=ctx.notifier)
+    r = agent.run("DEMO-1")
+    db.decide_plan(ctx.conn, r["plan_id"], "approved", decided_by="test")
+    return agent, model, r["plan_id"]
+
+
+def test_after_approval_actions_are_forced_in_code(ctx):
+    agent, model, pid = _proposed(ctx)
+    model.script += [reply(text="1. Log the plan. 2. Send reminders. I will now do that."),  # only talks
+                     reply(call("log_plan", approved_plan_id=pid)),
+                     reply(call("send_reminder", approved_plan_id=pid, text="Charge before 2 pm")),
+                     reply(text="Done.")]
+    done = agent.resume(pid, "approved")
+    assert done["status"] == "done" and len(ctx.notifier.sent) == 1
+    assert {a["kind"] for a in db.get_actions(ctx.conn, pid)} == {"log_plan", "send_reminder"}
+    after = model.calls[-4:]
+    fc = after[0]["config"].tool_config.function_calling_config
+    assert fc.mode == "ANY" and set(fc.allowed_function_names) == registry.ACTION_TOOLS
+    assert after[-1]["config"].tool_config is None          # back to normal once the plan was carried out
+
+
+def test_rejected_plan_is_not_forced(ctx):
+    model = ScriptedModel([
+        reply(call("get_cycle_usage", household_id="DEMO-1")),
+        reply(call("forecast_end_of_cycle", household_id="DEMO-1")),
+        reply(call("find_plan_options", household_id="DEMO-1")),
+        reply(call("propose_plan", household_id="DEMO-1", plan_rank=1, message="ok?")),
+        reply(text="Understood, nothing sent."),
+    ])
+    agent = Agent(ctx.conn, AS_OF, client=model, notifier=ctx.notifier)
+    r = agent.run("DEMO-1")
+    db.decide_plan(ctx.conn, r["plan_id"], "rejected", decided_by="test")
+    assert agent.resume(r["plan_id"], "rejected")["status"] == "done"
+    assert model.calls[-1]["config"].tool_config is None and ctx.notifier.sent == []
+
+
+def test_quota_on_one_model_falls_back_to_the_next(ctx, monkeypatch):
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+
+    class FirstQuota(ScriptedModel):
+        def generate_content(self, model, contents, config):
+            if model == "gemini-2.5-flash":
+                raise errors.ClientError(429, {"error": {"message": "quota", "status": "RESOURCE_EXHAUSTED"}})
+            return super().generate_content(model, contents, config)
+    r = Agent(ctx.conn, AS_OF, client=FirstQuota([reply(text="On track.")])).run("DEMO-1")
+    assert r["status"] == "done" and r["model"] == "gemini-3.1-flash-lite"

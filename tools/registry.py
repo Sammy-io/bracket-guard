@@ -23,7 +23,7 @@ from channels import ntfy
 from core import db
 from core.forecast import ForecastError, forecast_cycle
 from core.options import OptionsError, build_options
-from core.tariffs import TariffError, cost_of_crossing, next_threshold_kwh, price
+from core.tariffs import TariffError, cost_of_crossing, load_tariffs, next_threshold_kwh, price
 from tools import meter_reader, weather
 
 
@@ -284,8 +284,20 @@ def unsupported_numbers(text: str, *sources) -> list[str]:
     return bad
 
 
+def _tariff_figures() -> set:
+    try:
+        t = load_tariffs()
+        t.pop("sources", None)
+        return _numbers_in(t, set())
+    except Exception:
+        return {300.0, 600.0}
+
+
+TARIFF_FIGURES = _tariff_figures()      # bracket limits, rates, support, emission factor
+
+
 def _figure_sources(ctx, household_id, plan=None):
-    return [ctx.figures, ctx.usage.get(household_id), ctx.forecast.get(household_id),
+    return [TARIFF_FIGURES, ctx.figures, ctx.usage.get(household_id), ctx.forecast.get(household_id),
             ctx.weather.get(household_id), plan, db.get_household(ctx.conn, household_id)]
 
 

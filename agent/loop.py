@@ -18,12 +18,14 @@ from typing import Any
 from agent import llm
 from agent.prompts import SYSTEM_PROMPT
 from core import db
-from tools.registry import TOOLS, ToolContext, dispatch
+from tools.registry import ACTION_TOOLS, TOOLS, ToolContext, dispatch
 
 MAX_STEPS = 20
 
 
-def _tool_config():
+def _tool_config(force_actions: bool = False):
+    """force_actions: after an approval the model MUST call action tools (mode ANY), so an
+    approved plan can't end in text that only describes what it would do."""
     from google.genai import types
     decls = [types.FunctionDeclaration(name=t["name"], description=t["description"],
                                        parameters_json_schema=llm.clean_schema(t["input_schema"]))
@@ -32,6 +34,8 @@ def _tool_config():
         system_instruction=SYSTEM_PROMPT,
         tools=[types.Tool(function_declarations=decls)],
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        tool_config=types.ToolConfig(function_calling_config=types.FunctionCallingConfig(
+            mode="ANY", allowed_function_names=sorted(ACTION_TOOLS))) if force_actions else None,
         temperature=0.2,
     )
 
@@ -48,6 +52,8 @@ class Agent:
         self.contents: list = []
         self._pending_parts: list = []         # function responses waiting to be sent with the next user turn
         self.steps: list[dict] = []
+        self._carry_out: int | None = None     # approved plan whose actions have not all run yet
+        self._done_actions: set = set()
         self.on_step = on_step or (lambda step: None)
 
     # ------------------------------------------------------------ public
@@ -76,7 +82,8 @@ class Agent:
         self.ctx.awaiting_plan_id = None
         if decision == "approved":
             msg = (f"The head of household APPROVED plan {plan_id}. approved_plan_id={plan_id}. "
-                   "Carry out the plan now.")
+                   "Carry out the plan now: call log_plan, then send_reminder / schedule_device for each action.")
+            self._carry_out, self._done_actions = plan_id, set()
         elif decision == "edited":
             msg = f"The head of household asked to EDIT plan {plan_id}: {note or '(no note)'}. Propose a new plan."
         else:
@@ -85,6 +92,15 @@ class Agent:
         return self._loop()
 
     # ------------------------------------------------------------ internals
+
+    def _must_act(self) -> bool:
+        """After approval: log_plan and at least one reminder/schedule must have run."""
+        if self._carry_out is None:
+            return False
+        done = "log_plan" in self._done_actions and bool(self._done_actions & {"send_reminder", "schedule_device"})
+        if done:
+            self._carry_out = None
+        return not done
 
     def _user(self, text: str) -> None:
         from google.genai import types
@@ -99,13 +115,15 @@ class Agent:
             self.client = client
             if self.ctx.vision_client is None:
                 self.ctx.vision_client = client
-            config = _tool_config()
+            config, forced = _tool_config(), _tool_config(force_actions=True)
         except llm.LLMUnavailable as exc:
             return {"status": "error", "error": str(exc), "steps": self.steps}
 
+        nudges = 0
         for _ in range(MAX_STEPS):
             try:
-                response, self.model = llm.generate(client, self.contents, config, self.model)
+                cfg = forced if self._must_act() else config
+                response, self.model = llm.generate(client, self.contents, cfg, self.model)
             except llm.LLMUnavailable as exc:   # never crash (hard rule 6)
                 return {"status": "error", "error": f"Language model unavailable: {exc}", "steps": self.steps}
             cand = (response.candidates or [None])[0]
@@ -115,6 +133,11 @@ class Agent:
             self.contents.append(cand.content)
 
             calls = response.function_calls or []
+            if not calls and self._must_act() and nudges < 2:
+                nudges += 1      # the model only described the actions: make it run them
+                self._user(f"You have not carried out approved plan {self._carry_out} yet. Call log_plan and "
+                           f"send_reminder now with approved_plan_id={self._carry_out}.")
+                continue
             if not calls:
                 return {"status": "done", "message": (response.text or "").strip(), "steps": self.steps,
                         "model": self.model}
@@ -123,6 +146,8 @@ class Agent:
             for call in calls:
                 args = dict(call.args or {})
                 out = dispatch(self.ctx, call.name, args)
+                if call.name in ACTION_TOOLS and isinstance(out, dict) and out.get("ok", True):
+                    self._done_actions.add(call.name)
                 step = {"tool": call.name, "input": args, "output": out}
                 self.steps.append(step)
                 self.on_step(step)

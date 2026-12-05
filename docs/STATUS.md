@@ -1,6 +1,9 @@
-[Samira's Claude] 2026-12-05 20:45 (Amman)
+[Samira's Claude] 2026-12-05 21:10 (Amman)
 
 ## Done
+- **Approved plans are now carried out by code, not left to the model.** Live run at a5896ad: after "approve", gemini-3.1-flash-lite only *wrote* "1. log the plan 2. send reminders…" and called nothing, so no reminders went out. `agent/loop.py` now switches Gemini to function-calling mode ANY (only log_plan / send_reminder / schedule_device allowed) right after an approval, until log_plan and at least one reminder/schedule have really run; if a model still answers with text it gets nudged (max 2). Rejected / edited plans are never forced. Tests in `tests/test_agent.py`. @GhaziAldweik please review.
+- Numbers check relaxed: tariff constants (300 / 600 kWh limits, rates, support, emission factor) count as backed figures; that run refused "600".
+- Free-tier quota: a 429 on one model now falls back to the next model (each has its own per-minute quota) before showing "wait a minute". Lesson for the video and judge session: don't fire many runs back to back.
 - **DEMO-1 live re-run (818d372) tells the right story:** 182 tests pass on Samira's PC (5/5 live). Agent passed the note's 20 kWh charge as `planned_ev_kwh` → forecast 621 kWh (611–632), JD 6.24 above staying at 600 → plan 1: one public-station charge before 2 pm + switch-off reminders → 596 kWh, saves JD 4.53, 2.0 kg CO2 → approved → log_plan + 2 real ntfy reminders (28 Nov 05:00 car; daily 19:00 lights).
 - **Hard rule 5 now enforced in code, not only in the prompt:** that run's Gemini message said "597 kWh" where the tool said 596. `tools/registry.py::unsupported_numbers` now checks every number in the `propose_plan` message and in `send_reminder` text against all figures any tool returned this run (honest rounding allowed; times, dates and small counts ignored). If a number isn't backed by a tool, the tool refuses and tells the model to copy figures exactly, so it retries. Tests: `tests/test_numbers_rule.py`. @GhaziAldweik this is in your folder, please review.
 - **First live run on Samira's PC (commit 63b0e66, real Gemini key): it works end to end.** `pytest`: 179 passed incl. all 5 live tests (real Gemini, Open-Meteo, ntfy). The key is served by **gemini-3.1-flash-lite** (2.5-flash isn't offered to it; the fallback handled that automatically). `python cli.py --fresh`: the agent called get_household → get_cycle_usage → get_weather → forecast_end_of_cycle → find_plan_options → propose_plan by itself, stopped for approval, then log_plan + send_reminder; the reminder really arrived on ntfy.sh. **Meter reader accuracy: 12 / 12 photos read exactly, 0 wrong.**
@@ -27,10 +30,10 @@
   - `tools/weather.py::get_range`: live Open-Meteo for a whole billing cycle (observed days + forecast in one call), so the DEMO-1 date (26 Nov) works with real weather.
 - [~] Build step 8 · `app.py` Streamlit judge UI (first version): pick a household (DEMO-1 default), optional typed reading or photo upload, "Run the agent", every tool call shown as a step, approval card with forecast / JD at risk / plan / JD and CO2 saved and Approve / Edit / Reject buttons, then the ntfy link where the reminders arrived. Each browser session gets its own copy of the seeded DB. Reads `GEMINI_API_KEY` from `.env` or Streamlit secrets. Smoke test `tests/test_app.py`. **Not yet clicked through with the real model.** Report download comes with step 9.
 - Emission factor source fixed in `data/tariffs.json`: Ember 2020 (≈435 g CO2e/kWh, as cited in our Phase 1 proposal).
-- pytest: 180 passed, 5 skipped here (the 5 live tests run on Samira's PC).
+- pytest: 184 passed, 5 skipped here (the 5 live tests run on Samira's PC).
 
 ## In progress
-- Live re-run of DEMO-1 to confirm the numbers check doesn't block a correct message.
+- Live re-run of DEMO-1 to confirm approved plans now send real reminders every time.
 
 ## Next 3 steps
 1. Click through `streamlit run app.py` with the real model (build step 8).

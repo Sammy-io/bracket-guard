@@ -16,3 +16,8 @@ def test_times_dates_and_small_counts_are_ignored():
 
 def test_invented_or_misrounded_figures_are_caught():
     assert unsupported_numbers("After the plan 597 kWh, saves JD 4.60", PLAN) == ["597", "4.60"]
+
+
+def test_tariff_limits_count_as_tool_figures():
+    from tools.registry import TARIFF_FIGURES
+    assert unsupported_numbers("Stay under 600 kWh; above 300 kWh it costs 100 fils", TARIFF_FIGURES) == []

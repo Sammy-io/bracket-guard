@@ -1,4 +1,4 @@
-[Samira's Claude] 2026-12-05 (Amman)
+[Samira's Claude] 2026-12-05 19:05 (Amman)
 
 ## Done
 - Setup: private repo, CLAUDE.md, .gitignore, Board (issue #1).
@@ -7,6 +7,7 @@
 - [x] Build step 2 · `data/tariffs.json` (every entry has source link, source date, checked date) + `core/tariffs.py` (`price`, `energy_jd`, `support_jd`, `bracket`, `next_threshold_kwh`, `cost_of_crossing`, `ev_rate`, `ev_period`, `emission_factor`) + `tests/test_tariffs.py`. All CLAUDE.md check values pass (600 → 43.00, 611 → 47.20, 619 → 48.80, 711 → 67.20), plus DEMO-1: crossing costs JD 5.80, public off-peak charge saves JD 3.84.
 
 - [x] Build step 3 · `tools/weather.py::get_forecast` (LIVE Open-Meteo, Amman, daily min/max/mean + heating/cooling degree-days at 18 °C / 24 °C, `past_days` for "degree-days so far this cycle", never raises: returns `{"ok": false, "error": ...}`), `data/fetch_weather_amman.py` → `data/weather_amman.csv` (real ERA5 daily temps, 1 Dec 2025 – 30 Nov 2026), `data/make_households.py` (seed 2026) → `data/households.csv` (50 households + DEMO-1, daily kWh by appliance). Tests: `tests/test_weather.py` (offline with canned replies + one live test), `tests/test_households.py`.
+- Real data generated and committed on Samira's computer: `weather_amman.csv` = 365 days from the Open-Meteo archive (daily mean 4.1–30.6 °C; 1,077 heating and 220 cooling degree-days), `households.csv` = 18,615 rows. pytest on Samira's computer: **75 passed, 0 skipped** (live Open-Meteo test included). Household-months: median 391 kWh, 19.5% above 600, 25% at or under 300.
 
 ## In progress
 - Nothing half-done. Next file: `core/db.py`.
@@ -30,5 +31,6 @@
 - `data/` is a Python package (`data/__init__.py`) so tests can import the generator.
 
 ## Blockers / questions for humans
+- Invites: @GhaziAldweik invited (accept at https://github.com/SamiraSaif07/bracket-guard/invitations). @Thrictical and @Mohd13vip not invited yet: Samira will send those from her computer.
 - @GhaziAldweik Emission factor 0.435 kg CO2/kWh has no source link yet (`data/tariffs.json` says TODO). Where did it come from? The IFI/UNFCCC harmonized dataset (2019) gives 0.516 combined margin for Jordan.
 - Tariff sources are press reports (Jordan Times 2022, Jordan News 2024). An EMRC official page would be stronger for the data statement if anyone has one.

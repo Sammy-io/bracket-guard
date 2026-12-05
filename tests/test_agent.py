@@ -127,35 +127,38 @@ def test_weather_down_forecast_still_works(ctx):
 
 # ------------------------------------------------------------------ the loop, with a scripted model
 
-def tool_use(i, name, **inp):
-    return NS(type="tool_use", id=f"t{i}", name=name, input=inp)
+from google.genai import errors, types  # noqa: E402
 
 
-def reply(*blocks, stop="tool_use"):
-    return NS(content=list(blocks), stop_reason=stop)
+def call(name, **args):
+    return types.FunctionCall(name=name, args=args, id=f"c-{name}")
+
+
+def reply(*calls, text=None):
+    parts = [types.Part(function_call=c) for c in calls] or [types.Part.from_text(text=text or "")]
+    return NS(candidates=[NS(content=types.Content(role="model", parts=parts))],
+              function_calls=list(calls) or None, text=text)
 
 
 class ScriptedModel:
-    def __init__(self, script):
-        self.script, self.calls = list(script), []
-        self.messages = self
+    """Stands in for google.genai.Client: client.models.generate_content(...)."""
+    def __init__(self, script, fail_models=()):
+        self.script, self.calls, self.fail_models = list(script), [], set(fail_models)
+        self.models = self
 
-    def create(self, **kw):
-        self.calls.append(kw)
+    def generate_content(self, model, contents, config):
+        self.calls.append({"model": model, "contents": list(contents), "config": config})
+        if model in self.fail_models:
+            raise errors.ClientError(404, {"error": {"message": "model not found", "status": "NOT_FOUND"}})
         return self.script.pop(0)
 
 
 def test_loop_stops_at_approval_and_acts_after(ctx):
     script = [
-        reply(tool_use(1, "get_cycle_usage", household_id="DEMO-1"),
-              tool_use(2, "get_weather", household_id="DEMO-1")),
-        reply(tool_use(3, "forecast_end_of_cycle", household_id="DEMO-1")),
-        reply(tool_use(4, "find_plan_options", household_id="DEMO-1")),
-        reply(tool_use(5, "propose_plan", household_id="DEMO-1", plan_rank=1, message="Charge at a station?")),
-        # after approval:
-        reply(tool_use(6, "log_plan", approved_plan_id=1),
-              tool_use(7, "send_reminder", approved_plan_id=1, text="Charge at the station before 2 pm")),
-        reply(NS(type="text", text="Done."), stop="end_turn"),
+        reply(call("get_cycle_usage", household_id="DEMO-1"), call("get_weather", household_id="DEMO-1")),
+        reply(call("forecast_end_of_cycle", household_id="DEMO-1")),
+        reply(call("find_plan_options", household_id="DEMO-1")),
+        reply(call("propose_plan", household_id="DEMO-1", plan_rank=1, message="Charge at a station?")),
     ]
     model = ScriptedModel(script)
     agent = Agent(ctx.conn, AS_OF, client=model, notifier=ctx.notifier, weather_session=FakeWeather())
@@ -164,22 +167,26 @@ def test_loop_stops_at_approval_and_acts_after(ctx):
     pid = r["plan_id"]
     assert agent.resume(pid, "approved")["status"] == "error"          # decision not recorded yet
     db.decide_plan(ctx.conn, pid, "approved", decided_by="test")
-    script[0] = reply(tool_use(6, "log_plan", approved_plan_id=pid),
-                      tool_use(7, "send_reminder", approved_plan_id=pid, text="Charge before 2 pm"))
+    model.script += [reply(call("log_plan", approved_plan_id=pid),
+                           call("send_reminder", approved_plan_id=pid, text="Charge before 2 pm")),
+                     reply(text="Done.")]
     done = agent.resume(pid, "approved")
     assert done["status"] == "done" and done["message"] == "Done."
     assert len(agent.ctx.notifier.sent) == 1
-    assert model.calls[0]["model"] == "claude-haiku-5-5"
+    # the pending function responses went out together with the approval message, in one user turn
+    last_user = [c for c in model.calls[-2]["contents"] if c.role == "user"][-1]
+    assert any(p.function_response for p in last_user.parts) and any(p.text for p in last_user.parts)
+    assert model.calls[0]["config"].automatic_function_calling.disable is True
 
 
 def test_loop_rejected_sends_nothing(ctx):
     model = ScriptedModel([
-        reply(tool_use(1, "get_cycle_usage", household_id="DEMO-1")),
-        reply(tool_use(2, "forecast_end_of_cycle", household_id="DEMO-1")),
-        reply(tool_use(3, "find_plan_options", household_id="DEMO-1")),
-        reply(tool_use(4, "propose_plan", household_id="DEMO-1", plan_rank=1, message="ok?")),
-        reply(tool_use(5, "send_reminder", approved_plan_id=1, text="sneaky")),   # model misbehaves
-        reply(NS(type="text", text="Nothing sent."), stop="end_turn"),
+        reply(call("get_cycle_usage", household_id="DEMO-1")),
+        reply(call("forecast_end_of_cycle", household_id="DEMO-1")),
+        reply(call("find_plan_options", household_id="DEMO-1")),
+        reply(call("propose_plan", household_id="DEMO-1", plan_rank=1, message="ok?")),
+        reply(call("send_reminder", approved_plan_id=1, text="sneaky")),   # model misbehaves
+        reply(text="Nothing sent."),
     ])
     agent = Agent(ctx.conn, AS_OF, client=model, notifier=ctx.notifier)
     r = agent.run("DEMO-1")
@@ -189,15 +196,29 @@ def test_loop_rejected_sends_nothing(ctx):
     assert "REFUSED" in agent.steps[-1]["output"]["error"]
 
 
-def test_loop_reports_model_errors_instead_of_crashing(ctx):
-    class Broken:
-        messages = NS(create=lambda **kw: (_ for _ in ()).throw(ConnectionError("down")))
-    r = Agent(ctx.conn, AS_OF, client=Broken()).run("DEMO-1")
-    assert r["status"] == "error" and "unavailable" in r["error"]
+def test_model_fallback_when_first_model_unavailable(ctx, monkeypatch):
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    model = ScriptedModel([reply(text="On track.")], fail_models={"gemini-2.5-flash"})
+    r = Agent(ctx.conn, AS_OF, client=model).run("DEMO-1")
+    assert r["status"] == "done" and r["model"] == "gemini-3.1-flash-lite"
+
+
+def test_quota_and_network_errors_are_messages(ctx):
+    class Quota(ScriptedModel):
+        def generate_content(self, model, contents, config):
+            raise errors.ClientError(429, {"error": {"message": "quota", "status": "RESOURCE_EXHAUSTED"}})
+
+    class Offline(ScriptedModel):
+        def generate_content(self, model, contents, config):
+            raise ConnectionError("down")
+    r = Agent(ctx.conn, AS_OF, client=Quota([])).run("DEMO-1")
+    assert r["status"] == "error" and "quota" in r["error"]
+    r = Agent(ctx.conn, AS_OF, client=Offline([])).run("DEMO-1")
+    assert r["status"] == "error" and "unreachable" in r["error"]
 
 
 def test_missing_key_is_a_clear_error(ctx, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     r = Agent(ctx.conn, AS_OF).run("DEMO-1")
-    assert r["status"] == "error" and "ANTHROPIC_API_KEY" in r["error"]
+    assert r["status"] == "error" and "GEMINI_API_KEY" in r["error"]

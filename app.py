@@ -26,7 +26,7 @@ except ImportError:
 
 # Streamlit Community Cloud keeps keys in st.secrets; copy them to the environment.
 try:
-    for key in ("ANTHROPIC_API_KEY", "NTFY_TOPIC"):
+    for key in ("GEMINI_API_KEY", "GEMINI_MODEL", "NTFY_TOPIC"):
         if key in st.secrets and not os.environ.get(key):
             os.environ[key] = st.secrets[key]
 except Exception:
@@ -60,7 +60,7 @@ def session_conn():
 
 TOOL_LABELS = {
     "get_household": "Read the household profile", "record_reading": "Store the meter reading",
-    "read_meter_photo": "Read the meter photo (Claude vision)", "get_cycle_usage": "kWh used so far this cycle",
+    "read_meter_photo": "Read the meter photo (Gemini vision)", "get_cycle_usage": "kWh used so far this cycle",
     "get_weather": "Live weather for Amman (Open-Meteo)", "forecast_end_of_cycle": "Forecast end of cycle",
     "price_kwh": "Price on the subsidized tariff", "find_plan_options": "Find plans to stay under 600 kWh",
     "propose_plan": "Ask the head of household", "send_reminder": "Send a reminder (ntfy push)",

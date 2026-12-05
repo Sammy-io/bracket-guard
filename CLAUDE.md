@@ -16,15 +16,15 @@ An AI agent for Jordanian households on the subsidized electricity tariff (50 / 
 7. Don't change the problem or track from Phase 1. Telegram → WhatsApp is allowed (Telegram was blocked in Jordan on 16 Nov 2026); mention it in the technical description.
 
 ## Stack
-Python 3.11+ · Anthropic API, model **Claude Haiku 5.5** (tool use + vision; cheap) · SQLite · Open-Meteo (free, no key) · Streamlit (judge web UI, deploy free on Streamlit Community Cloud) · WhatsApp Cloud API test number (real family demo) · reportlab or fpdf2 for the PDF report · pytest.
-Note: the API key needs prepaid credits at console.anthropic.com. API usage is billed separately from Claude Pro. About $5 is enough for the whole phase.
+Python 3.11+ · **Google Gemini API, free tier** (`google-genai` SDK; tool calling + vision; model from `GEMINI_MODEL`, default `gemini-2.5-flash` with automatic fallback, see `agent/llm.py`) · SQLite · Open-Meteo (free, no key) · Streamlit (judge web UI + approval buttons, deploy free on Streamlit Community Cloud) · **ntfy.sh push notifications** (real reminders anyone can open, no account) · WhatsApp Cloud API test number (optional, real family demo in the video only) · reportlab or fpdf2 for the PDF report · pytest.
+**Decision 2026-12-05 (Samira, team):** switched from Claude Haiku 5.5 to the free Gemini API so any judge can run it at no cost; Streamlit + ntfy.sh are the official approval/notification channels (the WhatsApp test number only reaches 5 verified phones; Telegram needs a VPN in Jordan). Key: `GEMINI_API_KEY` from aistudio.google.com/apikey.
 
 ## Repo layout
 ```
 CLAUDE.md                 this file
 README.md                 run instructions + "try this case first" (judges run from this alone)
 requirements.txt
-.env.example              ANTHROPIC_API_KEY=, WHATSAPP_TOKEN=, WHATSAPP_PHONE_ID=, WHATSAPP_TO=
+.env.example              GEMINI_API_KEY=, GEMINI_MODEL=, NTFY_TOPIC=, WHATSAPP_TOKEN=, WHATSAPP_PHONE_ID=, WHATSAPP_TO=
 app.py                    Streamlit judge UI
 cli.py                    run the agent from the terminal
 data/
@@ -40,14 +40,16 @@ core/                     pure functions, fully unit-tested, no network
   options.py              candidate actions with kWh / JD / CO2 per action
   db.py                   SQLite: households, readings, plans, actions, reports
 tools/                    what the agent can call (thin wrappers that call real things)
-  meter_reader.py         Claude vision on a photo -> {reading_kwh, confidence, notes}
+  meter_reader.py         Gemini vision on a photo -> {reading_kwh, confidence, notes}
   weather.py              LIVE Open-Meteo 7-day forecast for Amman
   registry.py             tool schemas + dispatch for the agent loop
 channels/
   base.py                 Channel interface: send(text), request_approval(plan) -> decision
   web.py                  approval inside the Streamlit app (judges use this)
-  whatsapp.py             WhatsApp Cloud API, reply buttons Approve / Edit / Reject
+  ntfy.py                 real push reminders via ntfy.sh (official channel)
+  whatsapp.py             optional: WhatsApp Cloud API for the family demo video
 agent/
+  llm.py                  Gemini client, model fallback, error messages
   loop.py                 tool-use loop: goal in, plan + actions out
   prompts.py              system prompt (goal, rules, limits)
 reports/report.py         end-of-cycle PDF
@@ -86,7 +88,7 @@ Anyone's Claude may scaffold any folder to unblock the build, but say so in STAT
 6. `tools/meter_reader.py` (vision) + accuracy check on `data/meter_photos`.
 7. `agent/loop.py` + `tools/registry.py` + approval gate + `cli.py` → DEMO-1 runs end to end in the terminal. **← MVP, target Tue 8 Dec**
 8. `app.py` Streamlit: pick household or upload photo / type reading → see agent steps → approval card → actions → report download.
-9. `channels/whatsapp.py` (test number) + `reports/report.py`.
+9. `reports/report.py` (+ optional `channels/whatsapp.py` for the video).
 10. Robustness pass: bad inputs, reruns, API down. Tests green.
 11. Deploy (Streamlit Cloud, keys as secrets) → live link. Someone who didn't build it runs it from README only.
 12. Docs: README, data/README.md, technical description (2 pages max, say plainly what isn't done, monthly cost incl. WhatsApp per-message pricing for real use), video (<10 min, real screen recording, approval point visible).

@@ -19,5 +19,5 @@ python cli.py                       # DEMO-1, "today" = 26 Nov 2026
 python cli.py --reading 18936       # same, giving the reading the household sent
 python cli.py --household HH-07     # any of the 50 synthetic households
 ```
-Needs `ANTHROPIC_API_KEY` in `.env`. The run stops at the approval point and waits for you to type a / e / r.
+Needs a free `GEMINI_API_KEY` in `.env` (get one at https://aistudio.google.com/apikey). The run stops at the approval point and waits for you to type a / e / r.
 After approval, reminders are pushed to a link printed on screen (https://ntfy.sh/...): open it in a browser to watch them arrive.

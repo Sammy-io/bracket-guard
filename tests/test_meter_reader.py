@@ -36,15 +36,16 @@ def test_low_confidence_asks_to_confirm():
 
 
 class Model:
-    def __init__(self, text=None, exc=None, stop="end_turn"):
-        self.text, self.exc, self.stop, self.kw = text, exc, stop, None
-        self.messages = self
+    """Stands in for google.genai.Client."""
+    def __init__(self, text=None, exc=None):
+        self.text, self.exc, self.kw = text, exc, None
+        self.models = self
 
-    def create(self, **kw):
-        self.kw = kw
+    def generate_content(self, model, contents, config):
+        self.kw = {"model": model, "contents": contents, "config": config}
         if self.exc:
             raise self.exc
-        return NS(stop_reason=self.stop, content=[NS(type="text", text=self.text)])
+        return NS(text=self.text)
 
 
 @pytest.fixture
@@ -58,8 +59,9 @@ def test_read_meter_sends_image_and_deletes_photo(photo):
     m = Model(json.dumps(answer()))
     r = read_meter(photo, client=m)
     assert r["ok"] and r["reading_kwh"] == 18936
-    assert m.kw["model"] == "claude-haiku-5-5"
-    assert m.kw["messages"][0]["content"][0]["source"]["media_type"] == "image/jpeg"
+    assert r["model"] == m.kw["model"]
+    assert m.kw["contents"][0].inline_data.mime_type == "image/jpeg"
+    assert m.kw["config"].response_mime_type == "application/json"
     assert not photo.exists()                       # privacy rule
 
 
@@ -68,8 +70,7 @@ def test_keep_photo_for_labelled_tests(photo):
     assert photo.exists()
 
 
-@pytest.mark.parametrize("model", [Model(exc=ConnectionError("down")), Model("not json"),
-                                   Model("{}", stop="refusal")])
+@pytest.mark.parametrize("model", [Model(exc=ConnectionError("down")), Model("not json"), Model(None)])
 def test_model_problems_are_messages(photo, model):
     r = read_meter(photo, client=model)
     assert r["ok"] is False and "type the number" in r["error"]
@@ -86,8 +87,8 @@ def test_bad_files(tmp_path):
 
 
 def test_no_key_message(photo, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     assert "type the number" in read_meter(photo)["error"]
 
 

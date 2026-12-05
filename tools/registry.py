@@ -60,7 +60,7 @@ TOOLS: list[dict] = [
                            "read_on": {"type": "string", "description": "YYYY-MM-DD, optional"}},
                           ["household_id", "reading_kwh"])},
     {"name": "read_meter_photo",
-     "description": "Read the kWh number from the household's meter photo (Claude vision). Returns the reading "
+     "description": "Read the kWh number from the household's meter photo (Gemini vision). Returns the reading "
                     "and confidence; then call record_reading with it. If it asks to confirm, ask the household.",
      "input_schema": _obj({"household_id": HID, "photo_path": {"type": "string"}}, ["household_id", "photo_path"])},
     {"name": "get_cycle_usage",

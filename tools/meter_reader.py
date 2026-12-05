@@ -1,9 +1,10 @@
-"""Claude vision on a meter photo -> {reading_kwh, confidence, notes}.
+"""Gemini vision on a meter photo -> {reading_kwh, confidence, notes}.
 
 Owner: Samira. Implemented in build step 6.
 
-A real tool (CLAUDE.md hard rule 1): it sends the photo to Claude Haiku 5.5 and asks for a
-structured answer (JSON schema), then checks that answer in code. The model only reads
+A real tool (CLAUDE.md hard rule 1): it sends the photo to Google Gemini (free tier,
+google-genai SDK; switched from Claude Haiku on 2026-12-05) and asks for a structured JSON
+answer, then checks that answer in code. The model only reads
 digits; it never decides anything about the bill.
 
 Privacy (hard rule 3): the photo is deleted after the reading is extracted unless
@@ -13,12 +14,9 @@ Never raises (hard rule 6): problems come back as {"ok": False, "error": ...}.
 """
 from __future__ import annotations
 
-import base64
 import json
-import os
 from pathlib import Path
 
-MODEL = os.environ.get("BRACKET_GUARD_MODEL", "claude-haiku-5-5")
 MAX_BYTES = 5 * 1024 * 1024
 MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 MIN_CONFIDENCE = 0.6
@@ -87,31 +85,24 @@ def read_meter(image_path: str | Path, client=None, keep_photo: bool = False) ->
             return _fail("The photo is empty. Please send it again.")
         if len(data) > MAX_BYTES:
             return _fail("The photo is too large (over 5 MB). Please send a smaller one.")
-        if client is None:
-            if not os.environ.get("ANTHROPIC_API_KEY") and not os.environ.get("ANTHROPIC_AUTH_TOKEN"):
-                return _fail("The photo reader is not configured (no API key). Please type the number instead.")
-            import anthropic
-            client = anthropic.Anthropic()
+        from agent import llm
         try:
-            response = client.messages.create(
-                model=MODEL, max_tokens=1000,
-                output_config={"format": {"type": "json_schema", "schema": SCHEMA}},
-                messages=[{"role": "user", "content": [
-                    {"type": "image", "source": {"type": "base64", "media_type": media_type,
-                                                 "data": base64.standard_b64encode(data).decode()}},
-                    {"type": "text", "text": PROMPT}]}])
-        except Exception as exc:
-            return _fail(f"The photo reader is unavailable right now ({type(exc).__name__}). "
-                         "Please type the number instead.")
-        if getattr(response, "stop_reason", None) == "refusal":
-            return _fail("The photo reader declined this image. Please type the number instead.")
-        text = next((b.text for b in response.content if getattr(b, "type", "") == "text"), "")
+            if client is None:
+                client = llm.make_client()
+            from google.genai import types
+            config = types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_json_schema=llm.clean_schema(SCHEMA), temperature=0)
+            contents = [types.Part.from_bytes(data=data, mime_type=media_type), PROMPT]
+            response, model = llm.generate(client, contents, config)
+        except llm.LLMUnavailable as exc:
+            return _fail(f"The photo reader is unavailable right now ({exc}). Please type the number instead.")
         try:
-            answer = json.loads(text)
-        except ValueError:
+            answer = json.loads(response.text or "")
+        except (ValueError, TypeError):
             return _fail("The photo reader gave an unclear answer. Please type the number instead.")
         result = parse_answer(answer)
-        result["model"] = MODEL
+        result["model"] = model
         return result
     finally:
         if not keep_photo:

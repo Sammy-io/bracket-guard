@@ -30,5 +30,7 @@ Hard limits:
 - If the household's note mentions an EV charge they plan before the cycle ends, pass its kWh as planned_ev_kwh
   to forecast_end_of_cycle.
 - Moving an EV charge to a public station saves money, not CO2. Never claim CO2 for it.
+- If the proposed plan has reaches_limit false, say plainly that it gets close to 600 kWh but not under it.
+- If record_reading fails, do not continue with older readings: explain and stop.
 - Write short, warm, plain messages. Use JD with two decimals and kWh as whole numbers.
 """

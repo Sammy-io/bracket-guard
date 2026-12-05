@@ -29,6 +29,7 @@ HOUSEHOLDS_CSV = ROOT / "data" / "households.csv"
 DEMO_AS_OF = dt.date(2026, 11, 26)              # "today" in the DEMO-1 story
 DEMO_NOTE = "We plan to charge the car at home on 28 Nov, about 20 kWh."  # what DEMO-1 tells the agent
 DEMO1_METER_ON_NOV_1 = 18_420.0
+HIGH_KWH_PER_DAY = 60.0                         # possible but unusual for a home: store it, but warn
 MAX_PLAUSIBLE_KWH_PER_DAY = 150.0               # far above any home; catches typos like an extra digit
 APPLIANCES = ["base", "water_heater", "heating", "cooling", "ev"]
 
@@ -233,6 +234,10 @@ def add_reading(conn, household_id: str, reading_kwh, read_on, source: str = "ty
         if rate > MAX_PLAUSIBLE_KWH_PER_DAY:
             return _fail(f"This reading means {rate:,.0f} kWh a day since {prev['read_on']}, "
                          "which is not realistic for a home. Please check the digits.")
+    warning = None
+    if prev is not None and days and rate > HIGH_KWH_PER_DAY:
+        warning = (f"This reading means {rate:,.0f} kWh a day since {prev['read_on']}, which is very high "
+                   "for a home. Stored, but ask the household to double-check the digits.")
     if nxt is not None and value > nxt["reading_kwh"]:
         return _fail(f"This reading ({value:,.0f}) is higher than a later one "
                      f"({nxt['reading_kwh']:,.0f} on {nxt['read_on']}). Please check the date.")
@@ -242,8 +247,11 @@ def add_reading(conn, household_id: str, reading_kwh, read_on, source: str = "ty
            VALUES (?, ?, ?, ?, ?, ?)""",
         (household_id, day.isoformat(), value, source, confidence, notes))
     conn.commit()
-    return {"ok": True, "reading_id": cur.lastrowid, "duplicate": False,
-            "reading_kwh": value, "read_on": day.isoformat()}
+    out = {"ok": True, "reading_id": cur.lastrowid, "duplicate": False,
+           "reading_kwh": value, "read_on": day.isoformat()}
+    if warning:
+        out["warning"] = warning
+    return out
 
 
 # ---------------------------------------------------------------- billing cycle

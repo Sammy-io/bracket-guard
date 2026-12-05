@@ -22,7 +22,7 @@ from typing import Any, Callable
 from channels import ntfy
 from core import db
 from core.forecast import ForecastError, forecast_cycle
-from core.options import OptionsError, build_options
+from core.options import OptionsError, build_options, kinds_to_avoid
 from core.tariffs import TariffError, cost_of_crossing, load_tariffs, next_threshold_kwh, price
 from tools import meter_reader, weather
 
@@ -40,6 +40,8 @@ class ToolContext:
     awaiting_plan_id: int | None = None              # set by propose_plan: loop must stop
     photos: set = field(default_factory=set)         # photo paths the household actually sent
     vision_client: Any = None
+    avoid: dict = field(default_factory=dict)          # household -> kinds the household said not to touch (Edit)
+    reading_error: dict = field(default_factory=dict)  # household -> why its new reading was not stored
     figures: set = field(default_factory=set)        # every number a tool returned (hard rule 5)
 
 
@@ -81,8 +83,10 @@ TOOLS: list[dict] = [
      "input_schema": _obj({"kwh": {"type": "number"}}, ["kwh"])},
     {"name": "find_plan_options",
      "description": "Ranked plans that bring the forecast under 600 kWh, with kWh, JD and CO2 for each. "
-                    "Skips the household's protected items. Call after forecast_end_of_cycle.",
-     "input_schema": _obj({"household_id": HID}, ["household_id"])},
+                    "Skips the household's protected items. Call after forecast_end_of_cycle. "
+                    "avoid: things the household said not to touch in an Edit (e.g. ['heater', 'car']).",
+     "input_schema": _obj({"household_id": HID, "avoid": {"type": "array", "items": {"type": "string"}}},
+                          ["household_id"])},
     {"name": "propose_plan",
      "description": "Store one ranked plan and ask the head of household to Approve / Edit / Reject. "
                     "After this call STOP: nothing may be sent until the household decides.",
@@ -142,7 +146,11 @@ def t_get_household(ctx, household_id):
 
 def t_record_reading(ctx, household_id, reading_kwh, read_on=None):
     res = db.add_reading(ctx.conn, household_id, reading_kwh, read_on or ctx.as_of, source="typed")
-    if res.get("ok"):
+    if not res.get("ok"):
+        ctx.reading_error[household_id] = res.get("error", "")
+        res["next"] = "Do not forecast with old data. Tell the household why and how to send the reading again."
+    else:
+        ctx.reading_error.pop(household_id, None)
         for table in (ctx.usage, ctx.weather, ctx.forecast, ctx.options):
             table.pop(household_id, None)   # new reading: earlier numbers are stale
     return res
@@ -155,6 +163,10 @@ def t_read_meter_photo(ctx, household_id, photo_path):
 
 
 def t_get_cycle_usage(ctx, household_id):
+    if household_id in ctx.reading_error:
+        return {"ok": False, "error": "STOP: the household's new reading was not stored ("
+                + ctx.reading_error[household_id] + ") Ask them to check it and send it again; "
+                "do not forecast or propose a plan from old data."}
     res = db.cycle_usage(ctx.conn, household_id, as_of=ctx.as_of)
     if res.get("ok"):
         ctx.usage[household_id] = res
@@ -168,6 +180,7 @@ def t_get_weather(ctx, household_id):
     start = dt.date.fromisoformat(u["baseline_on"])
     end = dt.date.fromisoformat(u["cycle_end"]) - dt.timedelta(days=1)
     latest = dt.date.fromisoformat(u["latest_on"])
+    end = min(end, latest + dt.timedelta(days=15))    # Open-Meteo forecasts at most 16 days ahead
     res = weather.get_range(start, max(end, start), today=latest, session=ctx.weather_session)
     if not res.get("ok"):
         return res
@@ -217,13 +230,19 @@ def t_price(ctx, kwh):
         return {"ok": False, "error": str(exc)}
 
 
-def t_options(ctx, household_id):
+def t_options(ctx, household_id, avoid=None):
     if (miss := _need(ctx, ctx.forecast, household_id, "forecast_end_of_cycle")):
         return miss
     f, h = ctx.forecast[household_id], db.get_household(ctx.conn, household_id)
+    extra = [str(a) for a in (avoid or []) if isinstance(a, str)]
+    for kind in extra:                      # remember for later rounds of this conversation
+        ctx.avoid.setdefault(household_id, [])
+        if kind not in ctx.avoid[household_id]:
+            ctx.avoid[household_id].append(kind)
+    protected = list(h["protected"]) + ctx.avoid.get(household_id, [])
     try:
         res = build_options(f["forecast_kwh"], f["days_left"], profile=h["profile"],
-                            daily_rate=f["daily_rate"], has_ev=h["has_ev"], protected=h["protected"],
+                            daily_rate=f["daily_rate"], has_ev=h["has_ev"], protected=protected,
                             month=ctx.as_of.month, planned_ev_kwh=f.get("planned_ev_kwh", 0.0))
     except OptionsError as exc:
         return {"ok": False, "error": str(exc)}

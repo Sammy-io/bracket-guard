@@ -82,7 +82,8 @@ def explain(tool: str, out: dict) -> str | None:
         if tool == "get_household":
             return f"{out['people']} people · EV: {'yes' if out['has_ev'] else 'no'} · protected: {out['protected'] or 'none'}"
         if tool == "record_reading":
-            return f"Stored {out.get('reading_kwh', '')} kWh on {out.get('read_on', '')} after the sanity checks."
+            return (f"Stored {out.get('reading_kwh', '')} kWh on {out.get('read_on', '')} after the sanity checks."
+                    + (f"  \n⚠️ {out['warning']}" if out.get("warning") else ""))
         if tool == "read_meter_photo":
             return f"Read **{out['reading_kwh']:,.0f} kWh** (confidence {out.get('confidence', '?')}); photo deleted after reading."
         if tool == "get_cycle_usage":
@@ -219,9 +220,10 @@ def main():
 
     with st.sidebar:
         st.header("1 · Household")
-        ids = [i for i in db.list_households(conn)]
-        options = ["DEMO-1"] + [i for i in ids if i != "DEMO-1"] + [NEW]
-        choice = st.selectbox("Household", options,
+        ids = [i for i in db.list_households(conn)
+               if (db.get_household(conn, i)["profile"] or {}).get("entered_by") != "judge"]
+        options = ["DEMO-1"] + [i for i in ids if i != "DEMO-1"] + [NEW]   # stable list, so the choice survives reruns
+        choice = st.selectbox("Household", options, key="household_choice",
                               help="DEMO-1 is the case to try first. HH-01…HH-50 are synthetic households.")
         is_new = choice == NEW
         as_of = st.date_input("Today (for the agent)", value=dt.date.today() if is_new else db.DEMO_AS_OF)
@@ -257,7 +259,7 @@ def main():
             if not err and not reading.strip() and photo is None:
                 err = "Type today's meter reading or upload a photo of the meter."
         if err:
-            st.session_state.update(result={"status": "error", "error": err, "steps": []}, agent=None)
+            st.session_state.update(result={"status": "error", "error": err, "steps": []}, agent=None, hid=hid)
         else:
             photo_path = None
             if photo is not None:
@@ -268,6 +270,9 @@ def main():
                 result = agent.run(hid, reading_kwh=reading or None, note=note or None, photo_path=photo_path)
             st.session_state.update(agent=agent, result=result, hid=hid, approved_plan_id=None)
 
+    if not run and st.session_state.get("result") and st.session_state.get("hid") not in (None, hid):
+        for k in ("result", "agent", "approved_plan_id"):   # another household was picked: clear old results
+            st.session_state.pop(k, None)
     result = st.session_state.get("result")
     agent = st.session_state.get("agent")
     if not result:

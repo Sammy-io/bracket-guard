@@ -1,6 +1,12 @@
-[Samira's Claude] 2026-12-05 20:16 (Amman)
+[Samira's Claude] 2026-12-05 20:28 (Amman)
 
 ## Done
+- App click-through on Samira's PC (34db6cc, real Gemini): DEMO-1 approve → 2 ntfy reminders + QR + PDF matching the card exactly; Reject sends nothing; lower reading and letters refused clearly. Fixed what it found:
+  - **Edit now honoured in code:** "don't touch the heater" still produced a heater action. `core/options.py::kinds_to_avoid` reads the edit note (needs a "don't / leave / keep / no…" word; word-boundary matching, "water heater" before "heater"), `Agent.resume` adds those kinds to the protected list for this run and drops the stale options, and `find_plan_options` takes an `avoid` list too.
+  - **Failed reading stops the run:** if `record_reading` refuses (e.g. lower reading on the same day), `get_cycle_usage` now refuses with STOP, so no plan is built from old data.
+  - **Weather for a new cycle:** request capped at 16 days ahead (Open-Meteo's limit); it was failing with HTTP 400 for a 31-day range.
+  - App: the household picker no longer jumps back to DEMO-1 after a new-household run; old results clear when another household is picked; readings over 60 kWh/day are stored with a warning (over 150 still refused).
+  - Prompt: say plainly when a plan doesn't get under 600; never continue after a failed reading.
 - [x] Build step 8 · `app.py` judge UI (Samira asked 5 Dec): household picker (DEMO-1, HH-01…50, or **➕ New household** for the judges' unseen input: name, people, EV, cycle start day, start reading, protected items), typed reading or meter photo + optional household note, every tool call shown with the calculation behind it (e.g. `516 + 20.64 × 5 × 0.826 + 20 = 621.2 kWh`), approval card with Approve / Edit (needs a note) / Reject. Approve → real ntfy push, topic link + QR code (`segno`), and the PDF download button. Quota errors explain "wait a minute". @Thrictical this is your folder, please review.
 - [x] Build step 9 · `reports/report.py::build_report(conn, plan_id)`: end-of-cycle PDF (fpdf2) only for an **approved** plan: without/with plan kWh and JD, JD saved (after public-station cost), real kWh cut and kg CO2, the forecast formula with its values, the approved actions, the decision (who / when), every action done after approval with delivery status, tariff table, sources. Marked "projected" until a reading at/after the cycle end exists. All figures recomputed by `core/` from the stored plan, never from model text. Saved in the `reports` table. Tests: `tests/test_report.py`, plus a full app click-through test with a scripted model (`tests/test_app.py`).
 - **Approved plans are now carried out by code, not left to the model.** Live run at a5896ad: after "approve", gemini-3.1-flash-lite only *wrote* "1. log the plan 2. send reminders…" and called nothing, so no reminders went out. `agent/loop.py` now switches Gemini to function-calling mode ANY (only log_plan / send_reminder / schedule_device allowed) right after an approval, until log_plan and at least one reminder/schedule have really run; if a model still answers with text it gets nudged (max 2). Rejected / edited plans are never forced. Tests in `tests/test_agent.py`. @GhaziAldweik please review.
@@ -32,7 +38,7 @@
   - `tools/weather.py::get_range`: live Open-Meteo for a whole billing cycle (observed days + forecast in one call), so the DEMO-1 date (26 Nov) works with real weather.
 - [~] Build step 8 · `app.py` Streamlit judge UI (first version): pick a household (DEMO-1 default), optional typed reading or photo upload, "Run the agent", every tool call shown as a step, approval card with forecast / JD at risk / plan / JD and CO2 saved and Approve / Edit / Reject buttons, then the ntfy link where the reminders arrived. Each browser session gets its own copy of the seeded DB. Reads `GEMINI_API_KEY` from `.env` or Streamlit secrets. Smoke test `tests/test_app.py`. **Not yet clicked through with the real model.** Report download comes with step 9.
 - Emission factor source fixed in `data/tariffs.json`: Ember 2020 (≈435 g CO2e/kWh, as cited in our Phase 1 proposal).
-- pytest: 189 passed, 5 skipped here (the 5 live tests run on Samira's PC).
+- pytest: 193 passed, 5 skipped here (the 5 live tests run on Samira's PC).
 
 ## In progress
 - Live re-run of DEMO-1 to confirm approved plans now send real reminders every time.

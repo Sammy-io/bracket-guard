@@ -85,7 +85,17 @@ class Agent:
                    "Carry out the plan now: call log_plan, then send_reminder / schedule_device for each action.")
             self._carry_out, self._done_actions = plan_id, set()
         elif decision == "edited":
-            msg = f"The head of household asked to EDIT plan {plan_id}: {note or '(no note)'}. Propose a new plan."
+            from core.options import kinds_to_avoid
+            avoid = kinds_to_avoid(note)
+            hid = plan["household_id"]
+            for kind in avoid:              # honoured in code even if the model forgets
+                self.ctx.avoid.setdefault(hid, [])
+                if kind not in self.ctx.avoid[hid]:
+                    self.ctx.avoid[hid].append(kind)
+            self.ctx.options.pop(hid, None)  # old options are stale: the model must call find_plan_options again
+            msg = (f"The head of household asked to EDIT plan {plan_id}: {note or '(no note)'}. "
+                   "Call find_plan_options again (pass anything they don't want touched as avoid), "
+                   "then propose a new plan.")
         else:
             msg = f"The head of household REJECTED plan {plan_id}. Do not send anything. Confirm briefly."
         self._user(msg)

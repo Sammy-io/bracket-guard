@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import re
 
 from core.tariffs import emission_factor, ev_rate, price
 
@@ -60,6 +61,26 @@ def appliance_breakdown(profile: dict | None, daily_rate: float, month: int, has
               "cooling": 0.0 if winter else 0.25, "ev": 0.20 if has_ev else 0.0}
     shares["base"] = 1.0 - sum(shares.values())
     return {k: round(daily_rate * v, 2) for k, v in shares.items()}, True
+
+
+NEGATIONS = ("don't", "dont", "do not", "not ", "no ", "never", "leave", "keep", "without", "avoid", "except",
+             "لا", "بدون")
+
+
+def kinds_to_avoid(note: str | None) -> list[str]:
+    """Action kinds a free-text edit note asks to leave alone, e.g. "don't touch the heater".
+    Deterministic, so an Edit is honoured even if the language model forgets it."""
+    text = f" {str(note or '').lower()} "
+    if not any(n in text for n in NEGATIONS):
+        return []
+    found = []
+    for alias in sorted(PROTECT_ALIASES, key=len, reverse=True):     # "water heater" before "heater"
+        pattern = r"\b" + re.escape(alias.replace("_", " ")) + r"s?\b"
+        if re.search(pattern, text):
+            text = re.sub(pattern, " ", text)
+            if PROTECT_ALIASES[alias] not in found:
+                found.append(PROTECT_ALIASES[alias])
+    return found
 
 
 def _protected_kinds(protected) -> set[str]:

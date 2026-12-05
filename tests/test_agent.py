@@ -277,3 +277,41 @@ def test_quota_on_one_model_falls_back_to_the_next(ctx, monkeypatch):
             return super().generate_content(model, contents, config)
     r = Agent(ctx.conn, AS_OF, client=FirstQuota([reply(text="On track.")])).run("DEMO-1")
     assert r["status"] == "done" and r["model"] == "gemini-3.1-flash-lite"
+
+
+def test_edit_note_is_honoured_in_code(ctx):
+    """'don't touch the heater' removes heater actions even if the model doesn't pass avoid."""
+    agent, model, pid = _proposed(ctx)
+    run_pipeline(ctx)
+    ctx2 = agent.ctx
+    ctx2.awaiting_plan_id = None
+    p2 = dispatch(ctx2, "propose_plan", {"household_id": "DEMO-1", "plan_rank": 1, "message": "ok?"})["plan_id"]
+    db.decide_plan(ctx.conn, p2, "edited", decided_by="test", note="please don't touch the heater")
+    model.script += [reply(call("find_plan_options", household_id="DEMO-1")),          # no avoid passed
+                     reply(call("propose_plan", household_id="DEMO-1", plan_rank=1, message="New plan?"))]
+    r = agent.resume(p2, "edited", "please don't touch the heater")
+    assert r["status"] == "awaiting_approval"
+    kinds = {a["kind"] for p in agent.ctx.options["DEMO-1"]["plans"] for a in p["actions"]}
+    assert "heating_setpoint" not in kinds
+    assert any(s["kind"] == "heating_setpoint" for s in agent.ctx.options["DEMO-1"]["skipped"])
+
+
+def test_failed_reading_stops_the_forecast(ctx):
+    out = dispatch(ctx, "record_reading", {"household_id": "DEMO-1", "reading_kwh": "18000"})
+    assert out["ok"] is False
+    stop = dispatch(ctx, "get_cycle_usage", {"household_id": "DEMO-1"})
+    assert stop["ok"] is False and "STOP" in stop["error"]
+
+
+def test_weather_request_stays_within_16_days(ctx):
+    seen = {}
+
+    class Spy(FakeWeather):
+        def get(self, url, params=None, timeout=None):
+            seen.update(params)
+            return super().get(url, params, timeout)
+    ctx.weather_session = Spy()
+    ctx.usage["DEMO-1"] = {"baseline_on": "2026-12-01", "cycle_end": "2027-01-01", "latest_on": "2026-12-05",
+                           "kwh_so_far": 50, "days_elapsed": 4, "days_left": 27}
+    assert dispatch(ctx, "get_weather", {"household_id": "DEMO-1"})["ok"]
+    assert dt.date.fromisoformat(seen["end_date"]) <= dt.date(2026, 12, 20)

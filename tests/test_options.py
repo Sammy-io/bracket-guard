@@ -96,3 +96,12 @@ def test_planned_ev_charge_can_be_moved_to_public_station():
     count = lambda r: sum(1 for o in r["options"] if o["kind"] == "ev_public")
     assert count(with_planned) >= count(without)
     assert count(with_planned) >= 1
+
+
+def test_kinds_to_avoid_reads_edit_notes():
+    from core.options import kinds_to_avoid
+    assert kinds_to_avoid("don't touch the heater") == ["heating_setpoint"]
+    assert kinds_to_avoid("leave the water heater alone") == ["water_heater"]
+    assert kinds_to_avoid("please lower the heater more") == []
+    assert set(kinds_to_avoid("no AC changes, keep the car at home")) == {"cooling_setpoint", "ev_public"}
+    assert kinds_to_avoid("no changes, go back to place") == []

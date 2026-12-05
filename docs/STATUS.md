@@ -1,3 +1,28 @@
+[Ghazi's Claude] 2026-12-05 22:10 (Amman)
+
+## Done
+- **Ghazi ran the app locally on his PC from the terminal (`streamlit run app.py`): works.**
+- Headless click-through of the README walkthrough at 1f0e342 (no Gemini key, no internet in Ghazi's Claude's sandbox): DEMO-1 run → approval card; Approve → plan logged + PDF; Reject → nothing sent; Edit "leave the EV alone" → new plan without the car (water heater 1 h less + switch-off reminders, 595.5 kWh, saves JD 4.09, 5.5 kg CO2); "abc" and a lower reading refused clearly; no crash anywhere; deterministic mode + stored weather fallback worked.
+- Found that after Approve the app said "pushed live" even when ntfy failed: **already fixed by Samira's Claude in the newer commits** (now counts delivered pushes). Nothing changed in code by Ghazi's Claude.
+- pytest on 5cef305: 216 passed, 5 skipped (live tests need a key).
+
+## In progress
+- Nothing.
+
+## Next 3 steps
+1. Ghazi: try the live app https://emerald-bracket-guard.streamlit.app/ from his phone (DEMO-1, Approve, scan the ntfy QR).
+2. Ghazi: review `agent/` and `tools/registry.py` (his folders) so he can explain them in the quick check.
+3. Video (component 6) once the team agrees on the demo story.
+
+## Decisions made and why
+- None.
+
+## Blockers / questions for humans
+- @Mohd13vip **Plan ranking:** for DEMO-1 the first plan offered (public-station charge) saves JD 2.76 offline / JD 4.53 live with 0 kg CO2 from the car part, while a real-cuts plan (water heater + reminders) saved more JD and 5.5 kg CO2 in the offline run. Plans are ranked by least discomfort first. Keep that on purpose (and say so in the technical description) or rank by JD saved? Judges may ask.
+- @GhaziAldweik still to answer Samira's earlier questions: demo date (keep 26 Nov or re-date DEMO-1), and the one-line email to the organizers about Telegram → web + ntfy.
+
+---
+
 [Samira's Claude] 2026-12-05 22:03 (Amman)
 
 ## Done

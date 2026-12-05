@@ -24,7 +24,7 @@ from core import db
 from core.forecast import ForecastError, forecast_cycle
 from core.options import OptionsError, build_options, kinds_to_avoid
 from core.tariffs import TariffError, cost_of_crossing, load_tariffs, next_threshold_kwh, price
-from tools import meter_reader, weather
+from tools import meter_reader, voice_reader, weather
 
 
 @dataclass
@@ -38,7 +38,8 @@ class ToolContext:
     forecast: dict = field(default_factory=dict)     # household_id -> forecast
     options: dict = field(default_factory=dict)      # household_id -> build_options result
     awaiting_plan_id: int | None = None              # set by propose_plan: loop must stop
-    photos: set = field(default_factory=set)         # photo paths the household actually sent
+    photos: set = field(default_factory=set)
+    voice_notes: set = field(default_factory=set)      # audio paths the household actually sent         # photo paths the household actually sent
     vision_client: Any = None
     avoid: dict = field(default_factory=dict)          # household -> kinds the household said not to touch (Edit)
     reading_error: dict = field(default_factory=dict)  # household -> why its new reading was not stored
@@ -67,6 +68,11 @@ TOOLS: list[dict] = [
      "description": "Read the kWh number from the household's meter photo (Gemini vision). Returns the reading "
                     "and confidence; then call record_reading with it. If it asks to confirm, ask the household.",
      "input_schema": _obj({"household_id": HID, "photo_path": {"type": "string"}}, ["household_id", "photo_path"])},
+    {"name": "read_voice_note",
+     "description": "Understand the household's voice note (Jordanian Arabic or English, Gemini audio): returns the "
+                    "meter reading it contains (then call record_reading with it) and/or a household note in English "
+                    "(use it like a typed note, e.g. a planned car charge -> planned_ev_kwh).",
+     "input_schema": _obj({"household_id": HID, "audio_path": {"type": "string"}}, ["household_id", "audio_path"])},
     {"name": "get_cycle_usage",
      "description": "kWh used so far in the current billing cycle, days elapsed and days left, from stored readings.",
      "input_schema": _obj({"household_id": HID}, ["household_id"])},
@@ -158,6 +164,18 @@ def t_record_reading(ctx, household_id, reading_kwh, read_on=None):
         ctx.reading_error.pop(household_id, None)
         for table in (ctx.usage, ctx.weather, ctx.forecast, ctx.options):
             table.pop(household_id, None)   # new reading: earlier numbers are stale
+    return res
+
+
+def t_read_voice_note(ctx, household_id, audio_path):
+    if audio_path not in ctx.voice_notes:
+        return {"ok": False, "error": "Unknown voice note. Use the audio path given in the household's message."}
+    res = voice_reader.read_voice(audio_path, client=ctx.vision_client)
+    if not res.get("ok"):          # the household meant to give us something: don't plan from old data
+        ctx.reading_error[household_id] = res.get("error", "the voice note could not be understood")
+        res["next"] = "Do not forecast with old data. Ask them to record again or type it, then stop."
+    else:
+        ctx.reading_error.pop(household_id, None)
     return res
 
 
@@ -282,6 +300,7 @@ def t_options(ctx, household_id, avoid=None):
 # --- hard rule 5: numbers in household-facing text must come from tool results -------------
 _TIME = re.compile(r"\b\d{1,2}:\d{2}\b|\b\d{1,2}\s*(?:am|pm)\b|\b\d{4}-\d{2}-\d{2}\b", re.I)
 _NUM = re.compile(r"(?<![\w.])\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?<![\w.])\d+(?:\.\d+)?")
+ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
 SMALL_FREE = 31          # day numbers, hours, counts ("2 hours", "28 Nov") are not computed figures
 
 
@@ -320,7 +339,8 @@ def unsupported_numbers(text: str, *sources) -> list[str]:
     for src in sources:
         _numbers_in(src, known)
     bad = []
-    for m in _NUM.findall(_TIME.sub(" ", text or "")):
+    text = (text or "").translate(ARABIC_DIGITS).replace("٫", ".").replace("٬", ",")
+    for m in _NUM.findall(_TIME.sub(" ", text)):
         v = float(m.replace(",", ""))
         if v.is_integer() and v <= SMALL_FREE:
             continue
@@ -403,7 +423,7 @@ def t_log_plan(ctx, approved_plan_id):
 
 HANDLERS = {
     "get_household": t_get_household, "record_reading": t_record_reading,
-    "read_meter_photo": t_read_meter_photo,
+    "read_meter_photo": t_read_meter_photo, "read_voice_note": t_read_voice_note,
     "get_cycle_usage": t_get_cycle_usage, "get_weather": t_get_weather,
     "forecast_end_of_cycle": t_forecast, "price_kwh": t_price, "get_ev_share": t_ev_share, "find_plan_options": t_options,
     "propose_plan": t_propose, "send_reminder": t_send_reminder,

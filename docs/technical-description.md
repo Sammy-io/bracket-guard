@@ -6,8 +6,8 @@ Bracket Guard is an AI agent for Jordanian homes on the subsidized tariff (50 / 
 
 ## 1. Architecture: components and how they connect
 
-1. **Input** (Streamlit web app `app.py`, or `cli.py`): pick a household or create a new one, type a reading or upload a meter photo, add a note.
-2. **Agent loop** (`agent/loop.py`): Gemini receives the goal, the system prompt (`agent/prompts.py`) and 13 tool schemas, and decides which tool to call next; each call is run by `tools/registry.py::dispatch` and its result goes back to the model, up to 20 steps. A typical run is 6 steps: household → reading (or photo) → usage this cycle → live weather → forecast → plan options → propose.
+1. **Input** (Streamlit web app `app.py`, or `cli.py`): pick a household or create a new one; type a reading, upload a meter photo or record a **voice note** (Jordanian Arabic or English); add a note. An **English / العربية** toggle switches every label, the approval card (موافقة / تعديل / رفض) and the agent's messages to Arabic with a right-to-left layout.
+2. **Agent loop** (`agent/loop.py`): Gemini receives the goal, the system prompt (`agent/prompts.py`) and 14 tool schemas, and decides which tool to call next; each call is run by `tools/registry.py::dispatch` and its result goes back to the model, up to 20 steps. A typical run is 6 steps: household → reading (or photo) → usage this cycle → live weather → forecast → plan options → propose.
 3. **Deterministic core** (`core/`, no network, unit-tested): `tariffs.price` (brackets + support), `forecast.forecast_cycle` (kWh so far + daily rate × days left × weather factor + planned EV kWh, ±10% range), `options.build_options` (candidate actions priced *jointly* on the tariff and ranked by least discomfort, then JD saved), `ev_share` (the car's share of a shared meter: car kWh = charging profile × days + planned charge, an estimate since one meter can't separate it; car JD = bill(total) − bill(total − car kWh), so it captures the 200-fils block and the lost JD 2 support), `history` (dashboard data), `db` (SQLite: households, readings, plans, actions, reports).
 4. **Approval gate** (section 4). The loop stops; the web app shows the approval card.
 5. **Dashboard tab**: Altair charts of this cycle against the 300 / 600 kWh lines, before vs after the plan, 12 months of history, and the car's share; all from `core/`.
@@ -19,7 +19,7 @@ Every kWh, JD and kg CO2 figure comes from `core/`; the language model only choo
 
 | Tool | Role | Cost |
 |---|---|---|
-| Google Gemini API (`google-genai`) | Tool-calling agent; reads meter photos (vision, JSON-schema answer checked in code) | Free tier for the demo |
+| Google Gemini API (`google-genai`) | Tool-calling agent; reads meter photos and voice notes (JSON-schema answer; digits, confidence and range checked in code, then the same `record_reading` checks as a typed number) | Free tier for the demo |
 | Open-Meteo Forecast API | Live Amman temperatures (observed days + 16-day forecast) → heating/cooling degree-days → weather factor | Free, no key |
 | ntfy.sh | Real push reminders; anyone opens the link or scans the QR code, no account | Free |
 | SQLite | Readings, plans, the approval record, actions, reports | Free (built in) |
@@ -40,11 +40,11 @@ Every kWh, JD and kg CO2 figure comes from `core/`; the language model only choo
 
 - **Bad inputs never crash:** letters, Arabic-Indic digits, lower than last reading, impossible jumps (> 150 kWh/day refused, > 60 warned), blurry or non-meter photos, already over 600, well under 600 (stops early, no cuts).
 - **Outages:** Gemini down or no key → a deterministic agent runs the same tools and the same gate with template messages (yellow banner); Open-Meteo down → same days from stored Amman history; ntfy down → plan still logged, the app says delivery failed.
-- **Tests:** 228 offline pytest cases plus 5 live ones (real Gemini, Open-Meteo, ntfy). Meter reader: 12 / 12 test images exact. DEMO-1 ran end to end with the live key on repeated runs.
+- **Tests:** 258 offline pytest cases plus 5 live ones (real Gemini, Open-Meteo, ntfy). Meter reader: 12 / 12 test images exact. DEMO-1 ran end to end with the live key on repeated runs.
 
 ## 6. What is built, and what is not (honestly)
 
-**Built and working:** the full path from reading/photo to approved action; live weather; tariff-exact pricing; joint plan options; Approve / Edit / Reject; real push reminders; PDF report; dashboard; car's share of the meter; new-household input for unseen cases; deterministic fallback; public deployment.
+**Built and working:** the full path from reading/photo to approved action; live weather; tariff-exact pricing; joint plan options; Approve / Edit / Reject; real push reminders; PDF report; dashboard; car's share of the meter; new-household input for unseen cases; Arabic interface and voice notes; deterministic fallback; public deployment.
 
 **Not built yet:**
 
@@ -52,7 +52,7 @@ Every kWh, JD and kg CO2 figure comes from `core/`; the language model only choo
 - No smart-plug control: `schedule_device` records the schedule and notifies the household; it does not switch a device.
 - Plan sizes use rule-of-thumb appliance shares and constants (2 kW water heater, 8 % of heating/cooling per °C), not measured per-home data.
 - The forecast is a simple, explainable model; early in a cycle (fewer than ~7 days) the weather factor can hit its 1.4 cap and over-forecast.
-- Meter-reader accuracy is measured on 12 synthetic images, not on real meter photos; no Arabic interface yet; reminders are not tied to the household's own phone number (WhatsApp/SMS) in the demo.
+- Meter-reader accuracy is measured on 12 synthetic images, not on real meter photos; voice notes are tested with recorded samples, not a dialect benchmark; the PDF report is English only; reminders are not tied to the household's own phone number (WhatsApp/SMS) in the demo.
 - Data is synthetic: savings figures are illustrative, not measured on real homes.
 
 ## 7. Estimated monthly operating cost

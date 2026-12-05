@@ -29,6 +29,14 @@ end-of-cycle PDF report (kWh, JD and kg CO2 saved).
    because its kWh land in the 200-fils block and cost the JD 2 support. This share is an *estimate* from the
    household's charging profile (one house meter can't separate the car), shown with its formula.
 
+## العربية and voice notes
+Choose **العربية** at the top of the sidebar: the whole app switches to Jordanian Arabic with a right-to-left
+layout (buttons **موافقة / تعديل / رفض**), and the agent writes its messages and reminders in Arabic. Under the
+reading you can also **record a voice note** (e.g. «العداد 18936، وبدنا نشحن السيارة 20 كيلو»): Gemini turns it
+into a reading and/or a note, and the number then goes through exactly the same checks as a typed reading.
+Every number is still computed in `core/`; the numbers check also reads Arabic-Indic digits. The PDF report
+stays in English.
+
 ## Your own case (unseen input)
 Pick **➕ New household** at the bottom of the list: name, people, electric car yes/no, billing-cycle start
 day, the meter reading at the start of the cycle, anything never to touch; then today's reading or a meter
@@ -43,6 +51,8 @@ photo, and an optional note. Example: 5 people, EV yes, start 12000 on 1 Dec, to
 | start 12000 on 6 Nov (cycle day 6), reading `12640` on 5 Dec, EV | New household | Already past 600: says so plainly, plan to limit the bill |
 | photo `data/meter_photos/m01.png` (true 4,821) … `m10.png` | Any | Gemini vision reads the kWh register (12/12 exact in our test) |
 | `abc12`, `-5`, `١٢٣٤٥` (Arabic digits are accepted) | Any | Clear message, no crash |
+| Voice note «العداد 18936» (Arabic UI) | DEMO-1 | Same plan as the typed reading, messages in Arabic |
+| Voice note with no number, or a mumble | Any | Asks to record again or type it; no plan from old data |
 | `99999` | New household | Refused: not a realistic daily use; no plan from old data |
 | A reading lower than the last one | Any | Refused: meters only go up |
 | A photo that is not a meter (screenshot, poster, blank) | Any | "Doesn't look like an electricity meter"; asks for a photo or the typed number |
@@ -66,7 +76,8 @@ streamlit run app.py              # the web app, opens http://localhost:8501
 python cli.py --fresh             # the same agent in the terminal: DEMO-1, approve with a / e / r
 python cli.py --household HH-07   # any of the 50 synthetic households
 python cli.py --photo data/meter_photos/m03.png
-pytest                            # 228 offline tests; `pytest -m live` also calls Gemini, Open-Meteo, ntfy
+python cli.py --audio note.wav --lang ar   # a voice note (WAV/MP3/M4A/OGG), messages in Arabic
+pytest                            # 258 offline tests; `pytest -m live` also calls Gemini, Open-Meteo, ntfy
 ```
 The database (SQLite) is built automatically from `data/households.csv` on first start.
 

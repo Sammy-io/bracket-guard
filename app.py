@@ -43,10 +43,53 @@ from channels import ntfy  # noqa: E402
 from core import db  # noqa: E402
 from core.ev_share import for_household as ev_share_for  # noqa: E402
 from core.history import THRESHOLDS, before_after, cycle_series, usage_by_period  # noqa: E402
+from core.i18n import LANGS, action_title  # noqa: E402
 from reports.report import build_report  # noqa: E402
 
 st.set_page_config(page_title="Bracket Guard", page_icon="⚡", layout="centered")
 NEW = "➕ New household (your own numbers)"
+
+
+# ------------------------------------------------------------------ language (English / العربية)
+
+def lang() -> str:
+    return st.session_state.get("lang", "en")
+
+
+def tr(en: str, ar: str) -> str:
+    """UI text in the chosen language. Numbers are formatted by the caller from computed values."""
+    return ar if lang() == "ar" else en
+
+
+# chart / table labels that come from core/ in English
+LABELS_AR = {
+    "Measured": "المقاس", "Forecast": "التوقع", "Forecast low": "أقل توقع", "Forecast high": "أعلى توقع",
+    "With the plan": "مع الخطة", "Without the plan": "بدون الخطة",
+    "up to 300": "لحد 300", "301–600": "301–600", "over 600": "فوق 600",
+    "300 kWh: 50 -> 100 fils": "300 kWh: من 50 لـ 100 فلس",
+    "600 kWh: 100 -> 200 fils, JD 2 support lost": "600 kWh: من 100 لـ 200 فلس، وبيروح دعم 2 دينار",
+}
+DEMO_NOTE_AR = "بدنا نشحن السيارة بالبيت يوم 28 نوفمبر، تقريباً 20 kWh."
+
+
+def tl(label: str) -> str:
+    return LABELS_AR.get(label, label) if lang() == "ar" else label
+
+
+RTL_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700&display=swap');
+.stApp, .stApp p, .stApp li, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp button,
+.stApp input, .stApp textarea, [data-testid="stSidebar"] { font-family: 'Tajawal', sans-serif; }
+.stApp [data-testid="stMain"], [data-testid="stSidebar"], .stApp [data-testid="stMarkdownContainer"],
+.stApp [data-testid="stMetric"], .stApp [data-testid="stAlert"], .stApp [data-testid="stExpander"] summary,
+.stApp input, .stApp textarea { direction: rtl; text-align: right; }
+.stApp ul, .stApp ol { padding-right: 1.4em; padding-left: 0; }
+.stApp blockquote { border-left: none; border-right: 4px solid #ccc; padding-right: 1em; }
+/* numbers in raw tool data and charts stay left-to-right */
+.stApp [data-testid="stJson"], .stApp .vega-embed, .stApp code { direction: ltr; text-align: left; }
+</style>
+"""
 
 
 @st.cache_resource
@@ -83,14 +126,32 @@ TOOL_LABELS = {
     "get_household": "Read the household profile", "record_reading": "Store the meter reading",
     "read_meter_photo": "Read the meter photo (Gemini vision)", "get_cycle_usage": "kWh used so far this cycle",
     "get_weather": "Live weather for Amman (Open-Meteo)", "forecast_end_of_cycle": "Forecast the end of the cycle",
+    "read_voice_note": "Understand the voice note (Gemini audio)",
     "price_kwh": "Price on the subsidized tariff", "get_ev_share": "Car's share of the meter (estimate)", "find_plan_options": "Find plans to stay under 600 kWh",
     "propose_plan": "Ask the head of household", "send_reminder": "Send a reminder (ntfy.sh push)",
     "schedule_device": "Record a device schedule", "log_plan": "Log the approved plan",
 }
 
 
+TOOL_LABELS_AR = {
+    "get_household": "قراءة بيانات البيت", "record_reading": "حفظ قراءة العداد",
+    "read_meter_photo": "قراءة صورة العداد (Gemini)", "read_voice_note": "فهم الرسالة الصوتية (Gemini)",
+    "get_cycle_usage": "الاستهلاك لحد هلّق بهالدورة", "get_weather": "الطقس المباشر في عمّان (Open-Meteo)",
+    "forecast_end_of_cycle": "توقع آخر الدورة", "price_kwh": "السعر على التعرفة المدعومة",
+    "get_ev_share": "حصة السيارة من العداد (تقدير)", "find_plan_options": "خطط عشان تضل تحت 600 kWh",
+    "propose_plan": "سؤال رب الأسرة", "send_reminder": "إرسال تذكير (ntfy.sh)",
+    "schedule_device": "تسجيل جدول جهاز", "log_plan": "تسجيل الخطة الموافق عليها",
+}
+
+
+def tool_label(tool: str) -> str:
+    return (TOOL_LABELS_AR if lang() == "ar" else TOOL_LABELS).get(tool, tool)
+
+
 def explain(tool: str, out: dict) -> str | None:
     """One line showing the deterministic calculation behind a tool's numbers."""
+    if lang() == "ar":
+        return explain_ar(tool, out)
     try:
         if tool == "get_household":
             return f"{out['people']} people · EV: {'yes' if out['has_ev'] else 'no'} · protected: {out['protected'] or 'none'}"
@@ -99,6 +160,11 @@ def explain(tool: str, out: dict) -> str | None:
                     + (f"  \n⚠️ {out['warning']}" if out.get("warning") else ""))
         if tool == "read_meter_photo":
             return f"Read **{out['reading_kwh']:,.0f} kWh** (confidence {out.get('confidence', '?')}); photo deleted after reading."
+        if tool == "read_voice_note":
+            got = [f"reading **{out['reading_kwh']} kWh**" if out.get("reading_kwh") is not None else "",
+                   f"note: {out['note']}" if out.get("note") else ""]
+            return (f"Heard: “{out.get('transcript', '')}” → " + " · ".join(g for g in got if g)
+                    + "; audio deleted after listening.")
         if tool == "get_cycle_usage":
             return (f"{out['latest_kwh']:,.0f} − {out['baseline_kwh']:,.0f} (meter on {out['baseline_on']}) = "
                     f"**{out['kwh_so_far']:.0f} kWh** in {out['days_elapsed']} days · {out['days_left']} days left "
@@ -137,12 +203,66 @@ def explain(tool: str, out: dict) -> str | None:
     return None
 
 
+def explain_ar(tool: str, out: dict) -> str | None:
+    """Arabic version of explain(): the same computed numbers, Arabic words."""
+    try:
+        if tool == "get_household":
+            prot = "، ".join(out["protected"]) if out["protected"] else "لا شيء"
+            return f"{out['people']} أشخاص · سيارة كهربائية: {'نعم' if out['has_ev'] else 'لا'} · ممنوع نلمس: {prot}"
+        if tool == "record_reading":
+            return (f"انحفظت القراءة {out.get('reading_kwh', '')} kWh بتاريخ {out.get('read_on', '')} بعد فحص المنطقية."
+                    + (f"  \n⚠️ {out['warning']}" if out.get("warning") else ""))
+        if tool == "read_meter_photo":
+            return f"القراءة **{out['reading_kwh']:,.0f} kWh** (الثقة {out.get('confidence', '?')})؛ انحذفت الصورة بعد القراءة."
+        if tool == "read_voice_note":
+            got = [f"القراءة **{out['reading_kwh']} kWh**" if out.get("reading_kwh") is not None else "",
+                   f"الملاحظة: {out['note']}" if out.get("note") else ""]
+            return (f"سمعت: «{out.get('transcript', '')}» ← " + " · ".join(g for g in got if g)
+                    + "؛ انحذف التسجيل بعد السماع.")
+        if tool == "get_cycle_usage":
+            return (f"{out['latest_kwh']:,.0f} − {out['baseline_kwh']:,.0f} (العداد بتاريخ {out['baseline_on']}) = "
+                    f"**{out['kwh_so_far']:.0f} kWh** خلال {out['days_elapsed']} يوم · باقي {out['days_left']} يوم "
+                    f"(الدورة {out['cycle_start']} ← {out['cycle_end']})")
+        if tool == "get_weather":
+            return (f"درجات التدفئة/التبريد لحد هلّق {out['past_degree_days']} خلال {out['past_days']} يوم · "
+                    f"الأيام الـ{out['forecast_days']} الجاية {out['forecast_degree_days']} "
+                    f"(المعدل {out['past_mean_temp_c']} °C ← {out['forecast_mean_temp_c']} °C)")
+        if tool == "forecast_end_of_cycle":
+            return (f"{out['kwh_so_far']} + {out['daily_rate']} kWh/يوم × {out['days_left']} يوم × عامل الطقس "
+                    f"{out['weather_factor']} + السيارة {out['planned_ev_kwh']} = **{out['forecast_kwh']} kWh** "
+                    f"(المدى {out['low']}–{out['high']}) ← الفاتورة {out['bill_jd']:.2f} دينار، "
+                    f"أكثر بـ {out['extra_jd_over_600']:.2f} دينار من 600 kWh")
+        if tool == "get_ev_share":
+            return (f"السيارة ≈ **{out['ev_kwh']:.0f} kWh** ({out['ev_pct_kwh']:.0f}%) بتزيد **{out['ev_jd']:.2f} دينار** "
+                    f"({out['ev_pct_jd']:.0f}% من الفاتورة): {out['bill_jd']:.2f} − {out['bill_without_ev_jd']:.2f} "
+                    f"بدون السيارة · تقدير، مش عداد منفصل")
+        if tool == "price_kwh":
+            return (f"{out['kwh']} kWh ← طاقة {out['energy_jd']:.2f} − دعم {out['support_jd']:.2f} = "
+                    f"**{out['total_jd']:.2f} دينار**")
+        if tool == "find_plan_options":
+            if not out["plans"]:
+                return "تحت 600 kWh أصلاً: ما في داعي لخطة." if out["under_limit"] else (out.get("note") or "")
+            p = out["plans"][0]
+            return (f"لازم نوفّر {out['needed_kwh']} kWh · أحسن خطة: {p['kwh_after']} kWh، الفاتورة "
+                    f"{p['bill_before_jd']:.2f} ← {p['bill_after_jd']:.2f}، توفير {p['saved_jd']:.2f} دينار، "
+                    f"{p['co2_kg_saved']} كغ CO2 · {len(out['plans'])} خطة محسوبة")
+        if tool == "propose_plan":
+            return f"الخطة {out['plan_id']} انحفظت *مقترحة*. الوكيل بيوقف هون لحد ما رب الأسرة يقرر."
+        if tool in ("send_reminder", "schedule_device"):
+            return "وصل على ntfy.sh" if out.get("ok") or out.get("notified") else None
+        if tool == "log_plan":
+            return "الخطة انسجلت (مسموح بس لأنها موافق عليها بقاعدة البيانات)."
+    except (KeyError, TypeError, ValueError):
+        return None
+    return None
+
+
 def show_steps(steps):
     for i, s in enumerate(steps, 1):
         out = s["output"] if isinstance(s["output"], dict) else {"ok": True}
         ok = out.get("ok", True)
         line = explain(s["tool"], out) if ok else None
-        with st.expander(f"{'✅' if ok else '⚠️'} {i}. {TOOL_LABELS.get(s['tool'], s['tool'])}"
+        with st.expander(f"{'✅' if ok else '⚠️'} {i}. {tool_label(s['tool'])}"
                          + (f" — {re.sub(r'[*]', '', line)[:70]}…" if line and len(line) > 70 else
                             (f" — {re.sub(r'[*]', '', line)}" if line else "")), expanded=not ok):
             if not ok:
@@ -155,30 +275,35 @@ def show_steps(steps):
 def show_approval(result):
     plan = result["plan"]["options"][0]
     f = result["plan"]["forecast"]
-    st.subheader("🛑 Approval needed")
+    st.subheader(tr("🛑 Approval needed", "🛑 بدنا موافقتك"))
     c1, c2, c3 = st.columns(3)
-    c1.metric("Forecast", f"{f['forecast_kwh']:.0f} kWh", f"range {f['low']:.0f}–{f['high']:.0f}", delta_color="off")
-    c2.metric("Bill if nothing changes", f"JD {f['bill_jd']:.2f}")
-    c3.metric("Extra for going over 600", f"JD {f['extra_jd_over_600']:.2f}")
-    st.markdown("**Proposed plan**")
+    c1.metric(tr("Forecast", "التوقع"), f"{f['forecast_kwh']:.0f} kWh",
+              tr("range", "المدى") + f" {f['low']:.0f}–{f['high']:.0f}", delta_color="off")
+    c2.metric(tr("Bill if nothing changes", "الفاتورة إذا ما تغيّر إشي"), jd(f['bill_jd']))
+    c3.metric(tr("Extra for going over 600", "الزيادة لأنك فوق 600"), jd(f['extra_jd_over_600']))
+    st.markdown(tr("**Proposed plan**", "**الخطة المقترحة**"))
     for a in plan["actions"]:
-        st.markdown(f"- {a['title']}" + (f"  \n  <small>{a['how']}</small>" if a.get("how") else ""),
+        how = a.get("how") if lang() == "en" else None
+        st.markdown(f"- {action_title(a, lang())}" + (f"  \n  <small>{how}</small>" if how else ""),
                     unsafe_allow_html=True)
     c1, c2, c3 = st.columns(3)
-    c1.metric("After the plan", f"{plan['kwh_after']:.1f} kWh")
-    c2.metric("Saves", f"JD {plan['saved_jd']:.2f}")
-    c3.metric("CO2 saved", f"{plan['co2_kg_saved']:.1f} kg")
+    c1.metric(tr("After the plan", "بعد الخطة"), f"{plan['kwh_after']:.1f} kWh")
+    c2.metric(tr("Saves", "التوفير"), jd(plan['saved_jd']))
+    c3.metric(tr("CO2 saved", "CO2 أقل"), f"{plan['co2_kg_saved']:.1f} " + tr("kg", "كغ"))
     if f.get("already_over_600"):
-        st.info("This home is already past 600 kWh this cycle, so the monthly support is lost. "
-                "The plan still lowers the bill: every kWh above 600 costs 200 fils.")
+        st.info(tr("This home is already past 600 kWh this cycle, so the monthly support is lost. "
+                   "The plan still lowers the bill: every kWh above 600 costs 200 fils.",
+                   "البيت صار فوق 600 kWh بهالدورة، فراح الدعم الشهري. الخطة بتنزّل الفاتورة برضه: "
+                   "كل kWh فوق 600 سعره 200 فلس."))
     elif not plan["reaches_limit"]:
-        st.info("This plan gets closer but does not reach 600 kWh.")
+        st.info(tr("This plan gets closer but does not reach 600 kWh.",
+                   "الخطة بتقرّبك بس ما بتوصّلك تحت 600 kWh."))
     hh = db.get_household(session_conn(), result["plan"]["household_id"])
     if hh and hh.get("has_ev"):
         show_ev_share(ev_share_for(hh, f, month=dt.date.fromisoformat(result["plan"]["cycle_start"]).month),
                       compact=True)
     if result.get("message"):
-        st.markdown("**Message to the household**")
+        st.markdown(tr("**Message to the household**", "**رسالة للبيت**"))
         st.markdown(f"> {result['message']}")
 
 
@@ -188,12 +313,24 @@ def show_ev_share(ev: dict, compact: bool = False):
     """The car's share of the shared house meter. Always labelled as an estimate."""
     if not ev or not ev.get("ok"):
         return
-    st.markdown("**🚗 Car charging on the house meter (estimate)**")
+    st.markdown(tr("**🚗 Car charging on the house meter (estimate)**", "**🚗 شحن السيارة على عداد البيت (تقدير)**"))
     c1, c2, c3 = st.columns(3)
-    c1.metric("Car kWh this cycle", f"{ev['ev_kwh']:.0f} kWh", f"{ev['ev_pct_kwh']:.0f}% of the meter", delta_color="off")
-    c2.metric("Car's share of the bill", f"JD {ev['ev_jd']:.2f}", f"{ev['ev_pct_jd']:.0f}% of the bill", delta_color="off")
-    c3.metric("What each car kWh really costs", f"{ev['ev_fils_per_kwh']} fils",
-              "pushes the home over 600" if ev["ev_pushes_over_600"] else "", delta_color="off")
+    c1.metric(tr("Car kWh this cycle", "kWh السيارة بهالدورة"), f"{ev['ev_kwh']:.0f} kWh",
+              f"{ev['ev_pct_kwh']:.0f}% " + tr("of the meter", "من العداد"), delta_color="off")
+    c2.metric(tr("Car's share of the bill", "حصة السيارة من الفاتورة"), jd(ev['ev_jd']),
+              f"{ev['ev_pct_jd']:.0f}% " + tr("of the bill", "من الفاتورة"), delta_color="off")
+    c3.metric(tr("What each car kWh really costs", "كم بتكلف كل kWh للسيارة فعلياً"),
+              f"{ev['ev_fils_per_kwh']} " + tr("fils", "فلس"),
+              tr("pushes the home over 600", "بتطلّع البيت فوق 600") if ev["ev_pushes_over_600"] else "",
+              delta_color="off")
+    if lang() == "ar":
+        if not compact:
+            st.caption(f"على عداد خاص للسيارة بسعر خارج الذروة (05:00–14:00) نفس الكمية بتكلف "
+                       f"{ev['dedicated_meter_offpeak_jd']:.2f} دينار. الفاتورة بدون السيارة: {ev['bill_without_ev_jd']:.2f} دينار.")
+        st.caption(f"تقدير مش قياس: عداد البيت الواحد ما بيفصل السيارة. kWh السيارة = {ev['ev_kwh_per_day']} kWh/يوم "
+                   f"× {ev['cycle_days']} يوم" + (f" + {ev['planned_ev_kwh']:.0f} kWh مخطط" if ev.get("planned_ev_kwh") else "")
+                   + "؛ تكلفة السيارة = الفاتورة مع السيارة − الفاتورة بدونها.")
+        return
     if not compact:
         st.caption(f"On a dedicated EV meter at the home off-peak rate (05:00–14:00) the same kWh would cost "
                    f"JD {ev['dedicated_meter_offpeak_jd']:.2f}. Bill without the car: JD {ev['bill_without_ev_jd']:.2f}.")
@@ -211,7 +348,7 @@ def _latest_output(result, tool):
 
 
 def _rules(y_max, labels=True):
-    t = pd.DataFrame([r for r in THRESHOLDS if r["kwh"] <= y_max * 1.15])
+    t = pd.DataFrame([{**r, "label": tl(r["label"])} for r in THRESHOLDS if r["kwh"] <= y_max * 1.15])
     if t.empty:
         return None
     rule = alt.Chart(t).mark_rule(strokeDash=[6, 4], color="#c0392b").encode(y="kwh:Q")
@@ -226,7 +363,8 @@ def show_dashboard(conn, hid, as_of):
     """Charts for the household picked in the sidebar. All numbers from core/, none from the model."""
     h = db.get_household(conn, hid)
     if h is None:
-        st.info("Run the agent for this new household first; its dashboard appears here.")
+        st.info(tr("Run the agent for this new household first; its dashboard appears here.",
+                   "شغّل الوكيل لهالبيت الجديد أول، وبعدين بتطلع لوحته هون."))
         return
     result = st.session_state.get("result") if st.session_state.get("hid") == hid else None
     usage = _latest_output(result, "get_cycle_usage") or db.cycle_usage(conn, hid, as_of=as_of)
@@ -238,70 +376,85 @@ def show_dashboard(conn, hid, as_of):
         if stored:
             plan, forecast = stored["options"][0], forecast or stored["forecast"]
 
-    st.subheader(f"📊 {hid} · this billing cycle")
+    st.subheader(f"📊 {hid} · " + tr("this billing cycle", "دورة الفاتورة الحالية"))
     if not usage or not usage.get("ok"):
-        st.info(usage.get("error") if usage else "No readings yet.")
+        st.info(usage.get("error") if usage else tr("No readings yet.", "ما في قراءات لسا."))
     else:
         if forecast:
             pts = pd.DataFrame(cycle_series(usage, forecast, plan))
+            pts["series"] = pts["series"].map(tl)
             y_max = float(pts["kwh"].max())
-            colors = alt.Scale(domain=["Measured", "Forecast", "Forecast low", "Forecast high", "With the plan"],
+            colors = alt.Scale(domain=[tl(x) for x in ("Measured", "Forecast", "Forecast low", "Forecast high",
+                                                         "With the plan")],
                                range=["#145090", "#e67e22", "#f5cba7", "#f5cba7", "#27ae60"])
             lines = alt.Chart(pts).mark_line(point=True).encode(
-                x=alt.X("date:T", title=None), y=alt.Y("kwh:Q", title="kWh this cycle (cumulative)"),
+                x=alt.X("date:T", title=None),
+                y=alt.Y("kwh:Q", title=tr("kWh this cycle (cumulative)", "kWh بهالدورة (تراكمي)")),
                 color=alt.Color("series:N", scale=colors, title=None),
-                strokeDash=alt.condition("datum.series == 'Forecast low' || datum.series == 'Forecast high'",
+                strokeDash=alt.condition(f"datum.series == '{tl('Forecast low')}' || "
+                                         f"datum.series == '{tl('Forecast high')}'",
                                          alt.value([3, 3]), alt.value([1, 0])),
                 tooltip=["series:N", "date:T", "kwh:Q"])
             rules = _rules(max(y_max, 600))
             st.altair_chart((lines + rules) if rules is not None else lines, use_container_width=True)
             c1, c2, c3 = st.columns(3)
-            c1.metric("Used so far", f"{usage['kwh_so_far']:.0f} kWh", f"{usage['days_elapsed']} days", delta_color="off")
-            c2.metric("Forecast", f"{forecast['forecast_kwh']:.0f} kWh",
+            c1.metric(tr("Used so far", "المستهلك لحد هلّق"), f"{usage['kwh_so_far']:.0f} kWh",
+                      f"{usage['days_elapsed']} " + tr("days", "يوم"), delta_color="off")
+            c2.metric(tr("Forecast", "التوقع"), f"{forecast['forecast_kwh']:.0f} kWh",
                       f"{forecast['low']:.0f}–{forecast['high']:.0f}", delta_color="off")
-            c3.metric("Bill if nothing changes", f"JD {forecast['bill_jd']:.2f}")
+            c3.metric(tr("Bill if nothing changes", "الفاتورة إذا ما تغيّر إشي"), jd(forecast['bill_jd']))
         else:
-            st.caption(f"Used so far: {usage['kwh_so_far']:.0f} kWh in {usage['days_elapsed']} days. "
-                       "Run the agent to see the forecast against the 300 and 600 kWh lines.")
+            st.caption(tr(f"Used so far: {usage['kwh_so_far']:.0f} kWh in {usage['days_elapsed']} days. "
+                          "Run the agent to see the forecast against the 300 and 600 kWh lines.",
+                          f"المستهلك لحد هلّق: {usage['kwh_so_far']:.0f} kWh خلال {usage['days_elapsed']} يوم. "
+                          "شغّل الوكيل عشان تشوف التوقع مقابل خطّي 300 و600 kWh."))
 
     if forecast and plan:
-        st.subheader("Before vs after the plan")
+        st.subheader(tr("Before vs after the plan", "قبل وبعد الخطة"))
         ba = pd.DataFrame(before_after(forecast, plan))
+        ba["case"] = ba["case"].map(tl)
         c1, c2 = st.columns(2)
         base = alt.Chart(ba).encode(x=alt.X("case:N", title=None, sort=None, axis=alt.Axis(labelAngle=0)),
                                     color=alt.Color("case:N", legend=None,
-                                                    scale=alt.Scale(domain=["Without the plan", "With the plan"],
+                                                    scale=alt.Scale(domain=[tl("Without the plan"), tl("With the plan")],
                                                                     range=["#e67e22", "#27ae60"])))
         kwh = base.mark_bar().encode(y=alt.Y("kwh:Q", title="kWh"), tooltip=["case", "kwh"])
         kwh_text = base.mark_text(dy=-8).encode(y="kwh:Q", text=alt.Text("kwh:Q", format=".1f"))
         r = _rules(float(ba["kwh"].max()), labels=False)
         c1.altair_chart(kwh + kwh_text + r if r is not None else kwh + kwh_text, use_container_width=True)
-        jd = base.mark_bar().encode(y=alt.Y("jd:Q", title="JD (incl. public charging)"), tooltip=["case", "jd"])
+        jd_bars = base.mark_bar().encode(y=alt.Y("jd:Q", title=tr("JD (incl. public charging)", "دينار (مع الشحن العام)")), tooltip=["case", "jd"])
         jd_text = base.mark_text(dy=-8).encode(y="jd:Q", text=alt.Text("jd:Q", format=".2f"))
-        c2.altair_chart(jd + jd_text, use_container_width=True)
-        st.caption("Dashed lines: 300 and 600 kWh. JD with the plan includes what the public charging costs.")
+        c2.altair_chart(jd_bars + jd_text, use_container_width=True)
+        st.caption(tr("Dashed lines: 300 and 600 kWh. JD with the plan includes what the public charging costs.",
+                      "الخطوط المتقطعة: 300 و600 kWh. الدينار مع الخطة بيشمل تكلفة الشحن بالمحطة العامة."))
 
     if forecast and h.get("has_ev"):
         show_ev_share(ev_share_for(h, forecast, month=as_of.month))
 
-    st.subheader("Past months")
+    st.subheader(tr("Past months", "الأشهر الماضية"))
     periods = usage_by_period(db.get_readings(conn, hid))
     if not periods:
-        st.caption("Not enough meter readings yet for a history (needs two readings).")
+        st.caption(tr("Not enough meter readings yet for a history (needs two readings).",
+                      "ما في قراءات كفاية لسجل سابق (بدها قراءتين)."))
         return
     hist = pd.DataFrame(periods)
-    hist["block"] = hist["kwh"].apply(lambda k: "over 600" if k > 600 else ("301–600" if k > 300 else "up to 300"))
+    hist["block"] = hist["kwh"].apply(lambda k: tl("over 600") if k > 600 else
+                                      (tl("301–600") if k > 300 else tl("up to 300")))
     bars = alt.Chart(hist).mark_bar().encode(
         x=alt.X("label:N", sort=None, title=None), y=alt.Y("kwh:Q", title="kWh"),
-        color=alt.Color("block:N", title="Tariff block",
-                        scale=alt.Scale(domain=["up to 300", "301–600", "over 600"],
+        color=alt.Color("block:N", title=tr("Tariff block", "شريحة التعرفة"),
+                        scale=alt.Scale(domain=[tl("up to 300"), tl("301–600"), tl("over 600")],
                                         range=["#27ae60", "#e67e22", "#c0392b"])),
         tooltip=["label:N", "kwh:Q", "days:Q", "bill_jd:Q"])
     r = _rules(float(hist["kwh"].max()), labels=False)
     st.altair_chart(bars + r if r is not None else bars, use_container_width=True)
     full = hist[~hist["partial"]]
     if full.empty:
-        st.caption("No full months yet: only the current cycle so far. Dashed lines: 300 and 600 kWh.")
+        st.caption(tr("No full months yet: only the current cycle so far. Dashed lines: 300 and 600 kWh.",
+                      "ما في أشهر كاملة لسا، بس الدورة الحالية. الخطوط المتقطعة: 300 و600 kWh."))
+    elif lang() == "ar":
+        st.caption(f"الخطوط المتقطعة: 300 و600 kWh. {len(full)} شهر كامل، منها {int((full['kwh'] > 600).sum())} فوق 600 kWh. "
+                   f"المعدل {full['kwh'].mean():.0f} kWh، والفواتير بين {full['bill_jd'].min():.2f} و{full['bill_jd'].max():.2f} دينار.")
     else:
         st.caption(f"Dashed lines: 300 and 600 kWh. {len(full)} full months: {int((full['kwh'] > 600).sum())} over 600 kWh. "
                    f"Average {full['kwh'].mean():.0f} kWh, bills JD {full['bill_jd'].min():.2f}–{full['bill_jd'].max():.2f}.")
@@ -327,16 +480,19 @@ def household_topic(conn, hid):
 # ------------------------------------------------------------------ new household form
 
 def new_household_form(conn, as_of):
-    st.caption("For the live test: any household, any numbers. It's added to your session only.")
-    hid = st.text_input("Household name", value="JUDGE-1").strip().upper().replace(" ", "-") or "JUDGE-1"
-    people = st.number_input("People living there", 1, 15, 4)
-    has_ev = st.checkbox("Has an electric car charged at home")
-    start_day = st.number_input("Billing cycle starts on day", 1, 28, 1)
-    start_reading = st.text_input("Meter reading at the start of this cycle", placeholder="e.g. 12000")
+    st.caption(tr("For the live test: any household, any numbers. It's added to your session only.",
+                  "للتجربة المباشرة: أي بيت وأي أرقام. بينضاف لجلستك بس."))
+    hid = st.text_input(tr("Household name", "اسم البيت"), value="JUDGE-1").strip().upper().replace(" ", "-") or "JUDGE-1"
+    people = st.number_input(tr("People living there", "عدد الساكنين"), 1, 15, 4)
+    has_ev = st.checkbox(tr("Has an electric car charged at home", "عندهم سيارة كهربائية بتنشحن بالبيت"))
+    start_day = st.number_input(tr("Billing cycle starts on day", "دورة الفاتورة بتبلّش يوم"), 1, 28, 1)
+    start_reading = st.text_input(tr("Meter reading at the start of this cycle", "قراءة العداد ببداية هالدورة"),
+                                  placeholder=tr("e.g. 12000", "مثلاً 12000"))
     default_start = as_of.replace(day=int(start_day)) if as_of.day >= start_day else \
         (as_of.replace(day=1) - dt.timedelta(days=1)).replace(day=int(start_day))
-    start_on = st.date_input("…read on", value=default_start)
-    protected = st.text_input("Never touch (optional)", placeholder="e.g. heating, AC")
+    start_on = st.date_input(tr("…read on", "…بتاريخ"), value=default_start)
+    protected = st.text_input(tr("Never touch (optional)", "ممنوع نلمس (اختياري)"),
+                              placeholder=tr("e.g. heating, AC", "مثلاً heating, AC"))
     return {"hid": hid, "people": int(people), "has_ev": has_ev, "start_day": int(start_day),
             "start_reading": start_reading, "start_on": start_on,
             "protected": [p.strip() for p in protected.split(",") if p.strip()]}
@@ -345,7 +501,8 @@ def new_household_form(conn, as_of):
 def create_new_household(conn, form) -> str | None:
     """Store the judge's household and its cycle-start reading. Returns an error message or None."""
     if not form["start_reading"].strip():
-        return "Type the meter reading at the start of this cycle."
+        return tr("Type the meter reading at the start of this cycle.",
+                  "اكتب قراءة العداد ببداية هالدورة (start of this cycle).")
     if db.get_household(conn, form["hid"]) is None or not db.get_readings(conn, form["hid"]):
         r = db.upsert_household(conn, form["hid"], form["people"], form["has_ev"],
                                 profile={"synthetic": True, "entered_by": "judge"},
@@ -361,21 +518,42 @@ def create_new_household(conn, form) -> str | None:
 
 # ------------------------------------------------------------------ page
 
+def jd(x: float) -> str:
+    return f"{x:.2f} دينار" if lang() == "ar" else f"JD {x:.2f}"
+
+
+def save_upload(upload, default_name: str) -> str:
+    """Write an uploaded photo / recorded voice note to a private temp file (the reader deletes it)."""
+    name = Path(getattr(upload, "name", "") or default_name).name or default_name
+    path = Path(tempfile.mkdtemp()) / name
+    path.write_bytes(upload.getvalue())
+    return str(path)
+
+
 def main():
-    st.title("⚡ Bracket Guard")
-    st.caption("Keeps a Jordanian home under 600 kWh, the line where the bill jumps. "
-               "Nothing is sent until the head of household approves.")
+    with st.sidebar:
+        st.radio("Language · اللغة", list(LANGS), format_func=LANGS.get, horizontal=True, key="lang")
+    if lang() == "ar":
+        st.markdown(RTL_CSS, unsafe_allow_html=True)
+    st.title("⚡ Bracket Guard" + tr("", " · حارس الشريحة"))
+    st.caption(tr("Keeps a Jordanian home under 600 kWh, the line where the bill jumps. "
+                  "Nothing is sent until the head of household approves.",
+                  "بيساعد البيت الأردني يضل تحت 600 kWh، الحد اللي بتقفز عنده الفاتورة. "
+                  "ما بينبعت إشي قبل موافقة رب الأسرة."))
     conn = session_conn()
 
     with st.sidebar:
-        st.header("1 · Household")
+        st.header(tr("1 · Household", "1 · البيت"))
         ids = [i for i in db.list_households(conn)
                if (db.get_household(conn, i)["profile"] or {}).get("entered_by") != "judge"]
         options = ["DEMO-1"] + [i for i in ids if i != "DEMO-1"] + [NEW]   # stable list, so the choice survives reruns
-        choice = st.selectbox("Household", options, key="household_choice",
-                              help="DEMO-1 is the case to try first. HH-01…HH-50 are synthetic households.")
+        choice = st.selectbox(tr("Household", "البيت"), options, key="household_choice",
+                              format_func=lambda o: tr(o, "➕ بيت جديد (أرقامك أنت)") if o == NEW else o,
+                              help=tr("DEMO-1 is the case to try first. HH-01…HH-50 are synthetic households.",
+                                      "DEMO-1 هي الحالة اللي بنجربها أول. HH-01…HH-50 بيوت وهمية."))
         is_new = choice == NEW
-        as_of = st.date_input("Today (for the agent)", value=dt.date.today() if is_new else db.DEMO_AS_OF)
+        as_of = st.date_input(tr("Today (for the agent)", "اليوم (بالنسبة للوكيل)"),
+                              value=dt.date.today() if is_new else db.DEMO_AS_OF)
         form = None
         if is_new:
             form = new_household_form(conn, as_of)
@@ -383,46 +561,59 @@ def main():
         else:
             hid = choice
             h = db.get_household(conn, hid)
-            st.caption(f"{h['people']} people · EV: {'yes' if h['has_ev'] else 'no'}")
+            st.caption(tr(f"{h['people']} people · EV: {'yes' if h['has_ev'] else 'no'}",
+                          f"{h['people']} أشخاص · سيارة كهربائية: {'نعم' if h['has_ev'] else 'لا'}"))
             last = db.get_readings(conn, hid)[-1:]
             if last:
-                st.caption(f"Last reading: {last[0]['reading_kwh']:,.0f} kWh on {last[0]['read_on']}")
+                st.caption(tr(f"Last reading: {last[0]['reading_kwh']:,.0f} kWh on {last[0]['read_on']}",
+                              f"آخر قراءة: {last[0]['reading_kwh']:,.0f} kWh بتاريخ {last[0]['read_on']}"))
 
-        st.header("2 · Reading")
-        reading = st.text_input("Meter reading today" + ("" if is_new else " (optional)"),
-                                placeholder="e.g. 18936")
-        photo = st.file_uploader("…or a meter photo", type=["jpg", "jpeg", "png", "webp"])
-        note = st.text_input("Note from the household (optional)",
-                             value=db.DEMO_NOTE if hid == "DEMO-1" else "",
-                             help="e.g. a car charge they plan, guests coming, a trip away")
-        run = st.button("Run the agent", type="primary", use_container_width=True)
-        if st.button("Start over (fresh data)", use_container_width=True):
+        st.header(tr("2 · Reading", "2 · القراءة"))
+        reading = st.text_input(tr("Meter reading today" + ("" if is_new else " (optional)"),
+                                   "قراءة العداد اليوم" + ("" if is_new else " (اختياري)")),
+                                placeholder=tr("e.g. 18936", "مثلاً 18936"))
+        photo = st.file_uploader(tr("…or a meter photo", "…أو صورة العداد"), type=["jpg", "jpeg", "png", "webp"])
+        voice = st.audio_input(tr("…or a voice note (reading and/or note)", "…أو رسالة صوتية (القراءة و/أو ملاحظة)"),
+                               key="voice_note",
+                               help=tr("Say it in Jordanian Arabic or English, e.g. “العداد 18936، وبدنا نشحن "
+                                       "السيارة 20 كيلو”. The number is checked by code like a typed reading.",
+                                       "احكي بالعربي الأردني أو بالإنجليزي، مثلاً: «العداد 18936، وبدنا نشحن السيارة "
+                                       "20 كيلو». الرقم بنفحصه بالكود مثل القراءة المكتوبة."))
+        note = st.text_input(tr("Note from the household (optional)", "ملاحظة من البيت (اختياري)"),
+                             value=tr(db.DEMO_NOTE, DEMO_NOTE_AR) if hid == "DEMO-1" else "",
+                             key=f"note_{lang()}_{hid}",
+                             help=tr("e.g. a car charge they plan, guests coming, a trip away",
+                                     "مثلاً شحنة سيارة مخططة، ضيوف جايين، سفرة"))
+        run = st.button(tr("Run the agent", "▶️ شغّل الوكيل"), type="primary", use_container_width=True)
+        if st.button(tr("Start over (fresh data)", "↺ ابدأ من جديد (بيانات جديدة)"), use_container_width=True):
+            keep = st.session_state.get("lang", "en")
             for k in list(st.session_state):
                 del st.session_state[k]
+            st.session_state.lang = keep
             st.rerun()
 
     if run:
         err = None
         if is_new:
             err = create_new_household(conn, form)
-            if not err and not reading.strip() and photo is None:
-                err = "Type today's meter reading or upload a photo of the meter."
+            if not err and not reading.strip() and photo is None and voice is None:
+                err = tr("Type today's meter reading, upload a photo of the meter, or record a voice note.",
+                         "اكتب قراءة العداد اليوم، أو ارفع صورة العداد، أو سجّل رسالة صوتية.")
         if err:
             st.session_state.update(result={"status": "error", "error": err, "steps": []}, agent=None, hid=hid)
         else:
-            photo_path = None
-            if photo is not None:
-                photo_path = str(Path(tempfile.mkdtemp()) / Path(photo.name).name)
-                Path(photo_path).write_bytes(photo.getvalue())
+            photo_path = save_upload(photo, "meter.png") if photo is not None else None
+            audio_path = save_upload(voice, "voice_note.wav") if voice is not None else None
             agent = Agent(conn, as_of=as_of)
-            with st.spinner("The agent is working…"):
-                result = agent.run(hid, reading_kwh=reading or None, note=note or None, photo_path=photo_path)
+            with st.spinner(tr("The agent is working…", "الوكيل شغّال…")):
+                result = agent.run(hid, reading_kwh=reading or None, note=note or None, photo_path=photo_path,
+                                   audio_path=audio_path, lang=lang())
             st.session_state.update(agent=agent, result=result, hid=hid, approved_plan_id=None, last_decision=None)
 
     if not run and st.session_state.get("result") and st.session_state.get("hid") not in (None, hid):
         for k in ("result", "agent", "approved_plan_id"):   # another household was picked: clear old results
             st.session_state.pop(k, None)
-    tab_agent, tab_dash = st.tabs(["🤖 Agent", "📊 Dashboard"])
+    tab_agent, tab_dash = st.tabs([tr("🤖 Agent", "🤖 الوكيل"), tr("📊 Dashboard", "📊 لوحة الاستهلاك")])
     with tab_dash:
         show_dashboard(conn, hid, as_of)
     with tab_agent:
@@ -433,32 +624,38 @@ def agent_view(conn):
     result = st.session_state.get("result")
     agent = st.session_state.get("agent")
     if not result:
-        st.info("Pick **DEMO-1** and press **Run the agent** to try the main case. "
-                "To test your own case, choose *New household* at the bottom of the list.")
+        st.info(tr("Pick **DEMO-1** and press **Run the agent** to try the main case. "
+                   "To test your own case, choose *New household* at the bottom of the list.",
+                   "اختار **DEMO-1** واكبس **شغّل الوكيل** عشان تجرب الحالة الأساسية. "
+                   "لتجربة بيتك، اختار *بيت جديد* بآخر القائمة."))
         return
     if agent is not None:
         agent.ctx.conn = conn  # Streamlit reruns open a new connection
 
     if result.get("fallback"):
-        st.warning(f"Gemini is not available right now ({result['fallback']}). Bracket Guard finished in "
-                   "**deterministic mode**: same tools, same numbers, same approval gate, template messages.")
-    st.subheader("3 · What the agent did")
+        st.warning(tr(f"Gemini is not available right now ({result['fallback']}). Bracket Guard finished in "
+                      "**deterministic mode**: same tools, same numbers, same approval gate, template messages.",
+                      f"Gemini مش متاح هلّق ({result['fallback']}). Bracket Guard كمّل **بالوضع الثابت**: "
+                      "نفس الأدوات، نفس الأرقام، نفس بوابة الموافقة، ورسائل جاهزة."))
+    st.subheader(tr("3 · What the agent did", "3 · شو عمل الوكيل"))
     show_steps(result.get("steps", []))
 
     if result["status"] == "awaiting_approval":
         show_approval(result)
-        edit_note = st.text_input("If you choose Edit, say what to change", key="edit_note",
-                                  placeholder="e.g. don't touch the heater, my mother is ill")
+        edit_note = st.text_input(tr("If you choose Edit, say what to change", "إذا بدك تعدّل، احكي شو نغيّر"),
+                                  key="edit_note",
+                                  placeholder=tr("e.g. don't touch the heater, my mother is ill",
+                                                 "مثلاً: لا تقربوا على الصوبة، أمي مريضة"))
         c1, c2, c3 = st.columns(3)
         decision = None
-        if c1.button("✅ Approve", type="primary", use_container_width=True):
+        if c1.button(tr("✅ Approve", "✅ موافقة"), type="primary", use_container_width=True):
             decision = "approved"
-        if c2.button("✏️ Edit", use_container_width=True):
+        if c2.button(tr("✏️ Edit", "✏️ تعديل"), use_container_width=True):
             decision = "edited"
-        if c3.button("❌ Reject", use_container_width=True):
+        if c3.button(tr("❌ Reject", "❌ رفض"), use_container_width=True):
             decision = "rejected"
         if decision == "edited" and not edit_note.strip():
-            st.warning("Type what to change first, then press Edit.")
+            st.warning(tr("Type what to change first, then press Edit.", "اكتب شو بدك تغيّر أول، وبعدين اكبس تعديل."))
             decision = None
         if decision:
             r = db.decide_plan(conn, result["plan_id"], decision, decided_by="head of household (web)",
@@ -469,24 +666,26 @@ def agent_view(conn):
             if decision == "approved":
                 st.session_state.approved_plan_id = result["plan_id"]
             st.session_state.last_decision = decision
-            with st.spinner("Carrying out your decision…"):
+            with st.spinner(tr("Carrying out your decision…", "عم ننفّذ قرارك…")):
                 st.session_state.result = agent.resume(result["plan_id"], decision, edit_note or None)
             st.rerun()
     elif result["status"] == "error":
         st.error(result["error"])
         if "quota" in result["error"].lower():
-            st.caption("The free Gemini tier allows a few runs a minute. Wait about a minute, then press Run again.")
+            st.caption(tr("The free Gemini tier allows a few runs a minute. Wait about a minute, then press Run again.",
+                          "النسخة المجانية من Gemini بتسمح بكم تشغيلة بالدقيقة. استنى دقيقة وشغّل مرة ثانية."))
     else:
         msg = (result.get("message") or "").strip()
         if st.session_state.get("last_decision") == "rejected":
-            st.info("Plan rejected. Nothing was sent and nothing was logged as an action."
+            st.info(tr("Plan rejected. Nothing was sent and nothing was logged as an action.",
+                       "انرفضت الخطة. ما انبعت إشي وما انسجل أي إجراء.")
                     + (f"  \n{msg}" if msg and msg.lower() not in ("done", "done.") else ""))
         else:
-            st.success(msg or "Done.")
+            st.success(msg or tr("Done.", "تم."))
 
     pid = st.session_state.get("approved_plan_id")
     if pid and result["status"] != "awaiting_approval":
-        st.subheader("4 · Reminders and report")
+        st.subheader(tr("4 · Reminders and report", "4 · التذكيرات والتقرير"))
         topic = household_topic(conn, st.session_state.hid)
         if topic:
             url = ntfy.topic_url(topic)
@@ -495,24 +694,27 @@ def agent_view(conn):
             delivered = sum(1 for o in pushes if o.get("ok") and o.get("notified", True))
             c1, c2 = st.columns([2, 1])
             if delivered:
-                c1.markdown(f"📲 {delivered} reminder(s) were pushed live to **[{url}]({url})**. Open it in any "
-                            "browser, or scan the code with your phone (the ntfy app can also subscribe to it).")
+                c1.markdown(tr(f"📲 {delivered} reminder(s) were pushed live to **[{url}]({url})**. Open it in any "
+                               "browser, or scan the code with your phone (the ntfy app can also subscribe to it).",
+                               f"📲 انبعت {delivered} تذكير مباشرة على **[{url}]({url})**. افتحه بأي متصفح، "
+                               "أو امسح الرمز بتلفونك (وبتقدر تشترك فيه من تطبيق ntfy)."))
             else:
-                c1.warning(f"The reminders could not be delivered just now (see the steps above). "
-                           f"Their channel is {url}; the plan is still logged.")
+                c1.warning(tr(f"The reminders could not be delivered just now (see the steps above). "
+                              f"Their channel is {url}; the plan is still logged.",
+                              f"ما قدرنا نوصّل التذكيرات هلّق (شوف الخطوات فوق). قناتها {url}، والخطة منسجلة."))
             png = qr_png(url)
             if png:
-                c2.image(png, caption="Scan to see the reminders", width=160)
+                c2.image(png, caption=tr("Scan to see the reminders", "امسح الرمز لتشوف التذكيرات"), width=160)
         rep = st.session_state.get(f"report_{pid}")
         if rep is None:
             rep = build_report(conn, pid)
             st.session_state[f"report_{pid}"] = rep
         if rep.get("ok"):
-            st.download_button("⬇️ Download end-of-cycle PDF report", data=rep["pdf"],
+            st.download_button(tr("⬇️ Download end-of-cycle PDF report", "⬇️ نزّل تقرير آخر الدورة (PDF، بالإنجليزي)"), data=rep["pdf"],
                                file_name=Path(rep["path"]).name, mime="application/pdf",
                                type="primary", use_container_width=True)
         else:
-            st.warning(f"Report not available: {rep.get('error')}")
+            st.warning(tr("Report not available: ", "التقرير مش متاح: ") + str(rep.get("error")))
 
 
 main()

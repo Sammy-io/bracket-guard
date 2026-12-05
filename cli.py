@@ -6,6 +6,7 @@ Owner: Ghazi. Scaffolded by Samira's Claude in build step 7 (please review).
     python cli.py --household DEMO-1 --reading 18936
     python cli.py --household HH-07 --as-of 2026-11-26
     python cli.py --photo data/meter_photos/demo1_18936.png
+    python cli.py --audio note.wav --lang ar       # voice note (Jordanian Arabic or English)
     python cli.py --fresh                          # rebuild bracket_guard.db from data/households.csv
 
 The approval point is a real prompt: nothing is sent until you type a, e or r.
@@ -77,11 +78,29 @@ def ask_decision() -> tuple[str, str | None]:
         print("Please type a, e or r.")
 
 
+def _copy_input(path, label):
+    """Temp copy of a file the reader will delete; None if not given, False if missing."""
+    if not path:
+        return None
+    import shutil
+    import tempfile
+    from pathlib import Path
+    src = Path(path)
+    if not src.is_file():
+        print(f"{label} not found: {src}")
+        return False
+    dst = str(Path(tempfile.mkdtemp()) / src.name)
+    shutil.copy(src, dst)
+    return dst
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Bracket Guard agent (terminal)")
     ap.add_argument("--household", default="DEMO-1")
     ap.add_argument("--reading", help="new meter reading (as the household typed it)")
     ap.add_argument("--photo", help="meter photo to read (a copy is used; your file is not deleted)")
+    ap.add_argument("--audio", help="voice note with the reading and/or a note (a copy is used)")
+    ap.add_argument("--lang", choices=("en", "ar"), default="en", help="language for messages and reminders")
     ap.add_argument("--note", help="message from the household (DEMO-1 default: its planned EV charge)")
     ap.add_argument("--as-of", default=db.DEMO_AS_OF.isoformat(), help="'today' for the agent (YYYY-MM-DD)")
     ap.add_argument("--db", default=str(db.DEFAULT_DB))
@@ -107,21 +126,15 @@ def main(argv=None) -> int:
 
     agent = Agent(conn, as_of=as_of, on_step=show_step)
     print(f"Bracket Guard · {args.household} · today = {as_of}")
-    photo = None
-    if args.photo:
-        import shutil
-        import tempfile
-        from pathlib import Path
-        src = Path(args.photo)
-        if not src.is_file():
-            print(f"Photo not found: {src}")
-            return 2
-        photo = str(Path(tempfile.mkdtemp()) / src.name)
-        shutil.copy(src, photo)          # the reader deletes its input after reading (privacy)
+    photo = _copy_input(args.photo, "Photo")      # the readers delete their input after reading (privacy)
+    audio = _copy_input(args.audio, "Voice note")
+    if photo is False or audio is False:
+        return 2
     note = args.note if args.note is not None else (db.DEMO_NOTE if args.household == "DEMO-1" else None)
     if note:
         print(f"Household note: {note}")
-    result = agent.run(args.household, reading_kwh=args.reading, note=note or None, photo_path=photo)
+    result = agent.run(args.household, reading_kwh=args.reading, note=note or None, photo_path=photo,
+                       audio_path=audio, lang=args.lang)
 
     while result["status"] == "awaiting_approval":
         show_plan(result)

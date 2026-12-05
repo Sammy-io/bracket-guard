@@ -1,3 +1,34 @@
+[Samira's Claude] 2026-12-05 23:20 (Amman)
+
+## Done
+- **Jordanian Arabic + voice notes (Samira, 5 Dec 22:57).** Every number is still computed in `core/`; all earlier tests unchanged and passing.
+  - **English / العربية toggle** at the top of the sidebar (`app.py`, `tr(en, ar)`): all labels, headers, buttons (**موافقة / تعديل / رفض**), the approval card, step explanations (same computed numbers, Arabic words), dashboard titles, chart legends and threshold labels, the EV-share block, warnings. RTL styling (Tajawal font) when Arabic is on; raw JSON and charts stay left-to-right. Language survives "Start over". The DEMO-1 note is offered in Arabic too.
+  - **Agent messages in Arabic:** with Arabic on, Gemini is told to write all messages and reminders in natural Jordanian Arabic with Western digits; the deterministic fallback has Arabic templates and Arabic action titles (`core/i18n.py`).
+  - **Voice note** (`st.audio_input` under the photo uploader): saved to a private temp file → new tool `read_voice_note` (`tools/voice_reader.py`, Gemini audio, JSON schema) → reading digits (Arabic-Indic converted) and/or an English note → checked in code (clean number ≤ 7 digits, confidence ≥ 0.6 or it asks to type it) → the **same `record_reading` checks** as a typed number. Recording deleted after listening. Unusable note → asks to record again or type; no plan from old data. Works in deterministic mode only if Gemini is reachable for the audio (otherwise: "type it").
+  - Numbers rule (`unsupported_numbers`) reads Arabic-Indic digits and the Arabic decimal mark, so an invented number in Arabic is still refused. EV-charge notes in Arabic ("نشحن السيارة 20 كيلو") are understood by the fallback.
+  - `cli.py --audio note.wav --lang ar` for RC testing.
+  - Tests: `tests/test_arabic_voice.py` (parse rules, file handling + deletion, same pipeline as typed, Arabic fallback approve/reject, Arabic-digit numbers rule, Arabic action titles, app toggle click-through to موافقة) + a CLI test. **258 passed, 5 skipped.**
+  - Docs: README section "العربية and voice notes" + sample inputs + cli line; technical description updated ("no Arabic interface yet" removed; now says the PDF report is English only and voice notes aren't benchmarked on dialects). **PDF still 2 pages.**
+- Checked locally with screenshots (no key → deterministic mode): Arabic run → approval card → موافقة → section 4 + PDF button; dashboard in Arabic. Ghazi's Claude's 22:37 entry is below.
+
+## In progress
+- Live check of the Arabic UI and a real voice note on Samira's PC and the redeployed app.
+
+## Next 3 steps
+1. Samira: record a real voice note on her phone in the live app (Arabic on) and check the reading it heard.
+2. @Thrictical review the Arabic wording in `app.py` (`tr(...)` calls) and `core/i18n.py`.
+3. Video (component 6): show the Arabic toggle + a voice note; it's a strong local-impact moment.
+
+## Decisions made and why
+- Arabic UI text lives next to the English in `app.py` (`tr(en, ar)`), so English strings and their tests stay untouched; fallback/reminder templates live in `core/i18n.py`.
+- Western digits in Arabic text: meters, bills and the JEPCO app all show them.
+- The PDF report stays English for now (Arabic in PDFs needs text shaping); said plainly in the docs.
+
+## Blockers / questions for humans
+- Same as below (@Mohd13vip plan ranking; @GhaziAldweik demo date + Telegram email).
+
+---
+
 [Samira's Claude] 2026-12-05 22:37 (Amman)
 
 ## Done

@@ -69,7 +69,7 @@ class Agent:
     # ------------------------------------------------------------ public
 
     def run(self, household_id: str, reading_kwh: str | None = None, note: str | None = None,
-            photo_path: str | None = None) -> dict:
+            photo_path: str | None = None, audio_path: str | None = None, lang: str = "en") -> dict:
         text = f"Today is {self.ctx.as_of.isoformat()}. Household {household_id}. "
         if photo_path:
             self.ctx.photos.add(str(photo_path))
@@ -78,9 +78,16 @@ class Agent:
             text += f"New meter reading from the household: {reading_kwh}. "
         else:
             text += "No new reading; use the stored readings. "
+        if audio_path:
+            self.ctx.voice_notes.add(str(audio_path))
+            text += f"The household sent a voice note: {audio_path}. "
         if note:
-            text += f"Household note: {note}"
-        self._request, self._decision = (household_id, reading_kwh, note, photo_path), None
+            text += f"Household note: {note} "
+        if lang == "ar":
+            text += ("Write every message to the household, and every reminder text, in natural Jordanian Arabic "
+                     "(Western digits 0-9 for all numbers).")
+        self.lang = lang
+        self._request, self._decision = (household_id, reading_kwh, note, photo_path, audio_path, lang), None
         if self.fallback_reason:
             return self._fall_back(self.fallback_reason)
         self._user(text)
@@ -113,6 +120,8 @@ class Agent:
                    "then propose a new plan.")
         else:
             msg = f"The head of household REJECTED plan {plan_id}. Do not send anything. Confirm briefly."
+        if getattr(self, "lang", "en") == "ar":
+            msg += " Reply to the household in natural Jordanian Arabic."
         if self.fallback_reason:
             return self._fall_back(self.fallback_reason)
         self._user(msg)
@@ -132,7 +141,7 @@ class Agent:
         from agent.fallback import Fallback
         self.fallback_reason = reason
         self._pending_parts = []
-        fb = Fallback(self.ctx, self._record)
+        fb = Fallback(self.ctx, self._record, getattr(self, "lang", "en"))
         if self._decision:
             plan_id, decision, note = self._decision
             out = fb.resume(db.get_plan(self.ctx.conn, plan_id), decision, note)

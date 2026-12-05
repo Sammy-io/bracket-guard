@@ -3,9 +3,21 @@
   "residential_subsidized": {
     "description": "Progressive residential tariff for households registered for the subsidy. Each block is charged only for the kWh inside it.",
     "blocks": [
-      {"from_kwh": 0,   "to_kwh": 300,  "jd_per_kwh": 0.050},
-      {"from_kwh": 300, "to_kwh": 600,  "jd_per_kwh": 0.100},
-      {"from_kwh": 600, "to_kwh": null, "jd_per_kwh": 0.200}
+      {
+        "from_kwh": 0,
+        "to_kwh": 300,
+        "jd_per_kwh": 0.05
+      },
+      {
+        "from_kwh": 300,
+        "to_kwh": 600,
+        "jd_per_kwh": 0.1
+      },
+      {
+        "from_kwh": 600,
+        "to_kwh": null,
+        "jd_per_kwh": 0.2
+      }
     ],
     "source": "https://jordantimes.com/news/local/new-electricity-tariff-go-effect-friday-—-emrc",
     "source_date": "2022-03-31",
@@ -14,8 +26,16 @@
   "monthly_support": {
     "description": "Fixed monthly amount deducted from the bill. Lost entirely above 600 kWh. Bill = energy - support.",
     "tiers": [
-      {"from_kwh": 51,  "to_kwh": 200, "jd": 2.5},
-      {"from_kwh": 201, "to_kwh": 600, "jd": 2.0}
+      {
+        "from_kwh": 51,
+        "to_kwh": 200,
+        "jd": 2.5
+      },
+      {
+        "from_kwh": 201,
+        "to_kwh": 600,
+        "jd": 2.0
+      }
     ],
     "source": "https://jordantimes.com/news/local/new-electricity-tariff-go-effect-friday-—-emrc",
     "source_date": "2022-03-31",
@@ -24,9 +44,40 @@
   "ev_time_of_use": {
     "description": "EV charging tariffs (JD/kWh). Applies to a dedicated EV meter at home or to public stations, not to the normal house meter.",
     "periods": {
-      "off_peak": {"hours": [[5, 14]],          "home": 0.108, "public_station": 0.103},
-      "partial":  {"hours": [[14, 17], [23, 5]], "home": 0.118, "public_station": 0.113},
-      "peak":     {"hours": [[17, 23]],          "home": 0.160, "public_station": 0.133}
+      "off_peak": {
+        "hours": [
+          [
+            5,
+            14
+          ]
+        ],
+        "home": 0.108,
+        "public_station": 0.103
+      },
+      "partial": {
+        "hours": [
+          [
+            14,
+            17
+          ],
+          [
+            23,
+            5
+          ]
+        ],
+        "home": 0.118,
+        "public_station": 0.113
+      },
+      "peak": {
+        "hours": [
+          [
+            17,
+            23
+          ]
+        ],
+        "home": 0.16,
+        "public_station": 0.133
+      }
     },
     "source": "https://www.jordannews.jo/Section-109/News/Time-Based-Electricity-Tariffs-Implemented-36287",
     "source_date": "2024-07-01",
@@ -35,8 +86,9 @@
   "emission_factor": {
     "kg_co2_per_kwh": 0.435,
     "description": "Jordan grid average emission factor. Count CO2 only for real cuts, never for load moved elsewhere.",
-    "source": "TODO: confirm source link (value carried from the Phase 1 proposal). For comparison, the IFI Harmonized Grid Emission Factor dataset v2.0 (2019) lists a combined margin of 0.516 for Jordan: https://unfccc.int/sites/default/files/resource/Harmonized_Grid_Emission_factor_data_set.pdf",
-    "source_date": null,
-    "checked": "2026-12-05"
+    "source": "Ember, Jordan electricity carbon intensity 2020 (about 435 g CO2e/kWh), as cited in our Phase 1 proposal (Ember via FES). Ember series: https://ourworldindata.org/grapher/carbon-intensity-electricity?tab=table , https://www.statista.com/statistics/1302605/jordan-emissions-intensity-from-electricity-generation",
+    "source_date": "2020 (data year)",
+    "checked": "2026-12-05",
+    "note": "Grid average, not marginal. The IFI harmonized dataset v2.0 (2019) gives a higher combined-margin factor of 0.516 for Jordan; we use the lower average value so CO2 savings are not overstated."
   }
 }

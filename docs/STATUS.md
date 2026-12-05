@@ -1,36 +1,35 @@
-[Samira's Claude] 2026-12-05 19:05 (Amman)
+[Samira's Claude] 2026-12-05 19:45 (Amman)
 
 ## Done
-- Setup: private repo, CLAUDE.md, .gitignore, Board (issue #1).
-- [x] Build step 1 · Skeleton: full layout from CLAUDE.md, `requirements.txt`, `.env.example` (empty values), `pytest.ini`, dev README, draft `data/README.md`, `tests/test_skeleton.py` (layout exists, `.env` gitignored, `.env.example` empty).
-
-- [x] Build step 2 · `data/tariffs.json` (every entry has source link, source date, checked date) + `core/tariffs.py` (`price`, `energy_jd`, `support_jd`, `bracket`, `next_threshold_kwh`, `cost_of_crossing`, `ev_rate`, `ev_period`, `emission_factor`) + `tests/test_tariffs.py`. All CLAUDE.md check values pass (600 → 43.00, 611 → 47.20, 619 → 48.80, 711 → 67.20), plus DEMO-1: crossing costs JD 5.80, public off-peak charge saves JD 3.84.
-
-- [x] Build step 3 · `tools/weather.py::get_forecast` (LIVE Open-Meteo, Amman, daily min/max/mean + heating/cooling degree-days at 18 °C / 24 °C, `past_days` for "degree-days so far this cycle", never raises: returns `{"ok": false, "error": ...}`), `data/fetch_weather_amman.py` → `data/weather_amman.csv` (real ERA5 daily temps, 1 Dec 2025 – 30 Nov 2026), `data/make_households.py` (seed 2026) → `data/households.csv` (50 households + DEMO-1, daily kWh by appliance). Tests: `tests/test_weather.py` (offline with canned replies + one live test), `tests/test_households.py`.
-- Real data generated and committed on Samira's computer: `weather_amman.csv` = 365 days from the Open-Meteo archive (daily mean 4.1–30.6 °C; 1,077 heating and 220 cooling degree-days), `households.csv` = 18,615 rows. pytest on Samira's computer: **75 passed, 0 skipped** (live Open-Meteo test included). Household-months: median 391 kWh, 19.5% above 600, 25% at or under 300.
+- Setup: private repo, CLAUDE.md, .gitignore, Board (issue #1, pinned). All three teammates invited (Ghazi accepted).
+- [x] Build step 1 · Skeleton.
+- [x] Build step 2 · `data/tariffs.json` + `core/tariffs.py` + tests (all CLAUDE.md check values pass).
+- [x] Build step 3 · `tools/weather.py` (live Open-Meteo), real `data/weather_amman.csv`, `data/make_households.py` → `data/households.csv` (50 households + DEMO-1).
+- [x] Build step 4 · `core/db.py` + `core/forecast.py` + `tests/test_db.py`, `tests/test_forecast.py`.
+  - `core/db.py` (real SQLite): tables households, readings, plans, actions, reports. `add_reading` checks every reading (not a number, Arabic-Indic digits accepted, lower than last, higher than a later one, > 150 kWh/day jump, conflicting same-day value) and returns a clear message instead of crashing; same reading twice is harmless. `cycle_usage` gives kWh so far / days elapsed / days left in the billing cycle (interpolates a missing cycle-start reading). `seed_from_csv` loads households.csv as households + monthly meter readings up to 26 Nov 2026 (DEMO-1 meter 18,420 on 1 Nov → 18,936 on 26 Nov, exactly as CLAUDE.md). Build the local DB with `python -m core.db`.
+  - **Approval gate in code:** `decide_plan` (only a `proposed` plan, only once, must say who decided) and `require_approved_plan` / `log_action`, which raise `ApprovalError` unless the plan id exists with status `approved`. Action tools in step 7 must call `require_approved_plan` first.
+  - `core/forecast.py::forecast_cycle`: the v1 formula from CLAUDE.md. DEMO-1 without weather → 619.2 kWh (range 608.9–629.5), crossing costs JD 5.84.
+- Emission factor source fixed in `data/tariffs.json`: Ember 2020 (≈435 g CO2e/kWh, as cited in our Phase 1 proposal).
+- pytest: 120 passed, 1 skipped (live weather test skips in the cloud sandbox; passes on Samira's PC).
 
 ## In progress
-- Nothing half-done. Next file: `core/db.py`.
+- Build step 5: `core/options.py` (candidate actions with kWh / JD / CO2, protected list, CO2 only for real cuts).
 
 ## Next 3 steps
-1. Build step 4: `core/db.py` (SQLite: households, readings, plans, actions, reports; load `households.csv`) + `core/forecast.py::forecast_cycle` + tests.
-2. Build step 5: `core/options.py` + CO2 rule + tests.
-3. Build step 6: `tools/meter_reader.py` (vision) + test photos with blurred serials.
+1. Build step 5: `core/options.py` + tests.
+2. Build step 6: `tools/meter_reader.py` (Claude vision) + test photos + `labels.csv` (needs an Anthropic API key with credits).
+3. Build step 7 (Ghazi): `agent/loop.py`, `tools/registry.py`, `cli.py`: DEMO-1 end to end. MVP target Tue 8 Dec.
 
 ## Decisions made and why
-- Every module outside Samira's folders is a docstring-only stub that names its owner. Scaffolded by Samira's Claude so the layout is in place; owners please review: @GhaziAldweik (`agent/`, `tools/registry.py`, `cli.py`), @Mohd13vip (Mohamad: `core/forecast.py`, `core/options.py`), @Thrictical (Momen: `channels/`, `reports/`, `app.py`, `README.md`).
-- Added `pytest.ini` with a `live` marker, so tests that make real network calls are labelled and skip themselves when offline.
-
-- Tariffs: support tiers are published in whole kWh (51–200, 201–600), so a fractional reading is rounded up to pick the tier (200.4 → JD 2). Bad input (negative, text, NaN) raises `TariffError` with a clear message instead of crashing. Bill never goes below 0.
-- `core/tariffs.py` is Mohamad's folder; written here to unblock the build. @Mohd13vip please review.
-
-- Weather: degree-days from the daily MEAN temperature. Open-Meteo forecast API with `past_days` gives observed days of the current cycle in the same call, so `core/forecast.py` can compute `weather_factor` from one live call. Offline / API-down → clear error dict, and forecast should fall back to `weather_factor = 1`.
-- Live tests are marked `@pytest.mark.live` and skip themselves when Open-Meteo is unreachable (e.g. in a sandbox); on a normal internet connection they run.
-- Households: columns `household_id,date,people,has_ev,base_kwh,water_heater_kwh,heating_kwh,cooling_kwh,ev_kwh,total_kwh`. Heating/cooling load follows real Amman degree-days. About 1 in 6 household-months cross 600 kWh, so the agent has real cases besides DEMO-1.
-- DEMO-1 is calibrated exactly: Jul 680, Aug 711, Sep 625, Oct 611; 1–25 Nov = 516 kWh (meter 18,420 → 18,936). 26–30 Nov continues at the same rate (20.64 kWh/day) with one 20 kWh home charge on 28 Nov, so the cycle ends at 619 kWh without a plan. Dec 2025 – Jun 2026 values for DEMO-1 are our own plausible choices (not in CLAUDE.md).
-- `data/` is a Python package (`data/__init__.py`) so tests can import the generator.
+- `core/forecast.py` is Mohamad's folder; written here to unblock the build. @Mohd13vip please review. Choices to check:
+  - `weather_factor` compares degree-days **per day** (forecast days vs days so far), not raw sums, since the windows have different lengths. Averages under 1 degree-day/day count as 1 so mild weeks don't divide tiny numbers. Clamped 0.7–1.4. No weather (API down) → factor 1.0 and `weather_used: false`.
+  - The ±10% range is applied to the kWh **still to come**, not the whole total: the kWh already on the meter are known. (±10% of the total would give 557–681 for DEMO-1, too wide to be useful.)
+  - Fewer than 3 days into a cycle → use the previous readings' daily rate.
+- The gate lives in `core/db.py` (one place, tested) so @GhaziAldweik's action tools only need `require_approved_plan(conn, approved_plan_id)`.
+- Each seeded household gets a profile with average kWh/day per appliance over the last 30 days (what a one-time appliance questionnaire would give). `core/options.py` will size actions from it.
 
 ## Blockers / questions for humans
-- Invites: @GhaziAldweik invited (accept at https://github.com/SamiraSaif07/bracket-guard/invitations). @Thrictical and @Mohd13vip not invited yet: Samira will send those from her computer.
-- @GhaziAldweik Emission factor 0.435 kg CO2/kWh has no source link yet (`data/tariffs.json` says TODO). Where did it come from? The IFI/UNFCCC harmonized dataset (2019) gives 0.516 combined margin for Jordan.
+- @GhaziAldweik **Demo dates:** DEMO-1 lives in Nov 2026 ("today" = 26 Nov), but judges run it on 14–17 Dec, when live Open-Meteo returns December weather. Options: (a) demo runs "as of 26 Nov" and the weather tool asks Open-Meteo for those past dates (the forecast API serves recent past days), or (b) re-date DEMO-1 to the current cycle when the DB is seeded. Your call for the agent loop; (b) feels more "live".
+- @GhaziAldweik Phase 1 proposal says Telegram. The guide bans changing problem/track without written approval; a channel change probably isn't that, but a one-line email to ieeerasjadara@gmail.com removes the risk. Will you send it?
+- Who sets up the WhatsApp Cloud API test number (Meta developer account) and who buys the ~$5 Anthropic API credits? Steps 6–9 need both.
 - Tariff sources are press reports (Jordan Times 2022, Jordan News 2024). An EMRC official page would be stronger for the data statement if anyone has one.

@@ -1,4 +1,4 @@
-[Samira's Claude] 2026-12-05 20:00 (Amman)
+[Samira's Claude] 2026-12-05 20:10 (Amman)
 
 ## Done
 - Setup: private repo, CLAUDE.md, .gitignore, Board (issue #1, pinned). All three teammates invited (Ghazi accepted).
@@ -19,8 +19,9 @@
   - `cli.py`: `python cli.py [--household DEMO-1] [--reading 18936] [--as-of 2026-11-26] [--fresh]`. Approval is a real terminal prompt (a / e / r).
   - `channels/ntfy.py`: real push reminders via ntfy.sh, a random topic per household (or `NTFY_TOPIC` in `.env`); the link is printed so a judge can watch reminders arrive.
   - `tools/weather.py::get_range`: live Open-Meteo for a whole billing cycle (observed days + forecast in one call), so the DEMO-1 date (26 Nov) works with real weather.
+- [~] Build step 8 · `app.py` Streamlit judge UI (first version): pick a household (DEMO-1 default), optional typed reading or photo upload, "Run the agent", every tool call shown as a step, approval card with forecast / JD at risk / plan / JD and CO2 saved and Approve / Edit / Reject buttons, then the ntfy link where the reminders arrived. Each browser session gets its own copy of the seeded DB. Reads `ANTHROPIC_API_KEY` from `.env` or Streamlit secrets. Smoke test `tests/test_app.py`. **Not yet clicked through with the real model.** Report download comes with step 9.
 - Emission factor source fixed in `data/tariffs.json`: Ember 2020 (≈435 g CO2e/kWh, as cited in our Phase 1 proposal).
-- pytest: 172 passed, 3 skipped (the live Open-Meteo and ntfy tests skip in the cloud sandbox; they run on Samira's PC).
+- pytest: 173 passed, 3 skipped (the live Open-Meteo and ntfy tests skip in the cloud sandbox; they run on Samira's PC).
 
 ## In progress
 - Build steps 6–7: first real run of `python cli.py` on Samira's PC once `ANTHROPIC_API_KEY` is in `.env`; tune `agent/prompts.py` from what the model actually does.
@@ -28,7 +29,7 @@
 ## Next 3 steps
 1. Real DEMO-1 run end to end in the terminal (MVP, target Tue 8 Dec).
 2. Build step 6: run `python data/check_meter_reader.py` (accuracy on the 12 test images) and add 2–3 real meter photos with serials blurred.
-3. Build step 8: Streamlit app (pick household / type reading / upload photo → agent steps → approval card → actions → report).
+3. Build step 9: `reports/report.py` (end-of-cycle PDF) + report download in the app; then step 10 robustness pass with new, unseen inputs (the judges' live test gives one).
 
 ## Decisions made and why
 - `core/forecast.py` is Mohamad's folder; written here to unblock the build. @Mohd13vip please review. Choices to check:
@@ -38,7 +39,7 @@
 - The gate lives in `core/db.py` (one place, tested) so @GhaziAldweik's action tools only need `require_approved_plan(conn, approved_plan_id)`.
 - `core/options.py` is Mohamad's folder; written here to unblock the build. @Mohd13vip please review. Rule-of-thumb constants at the top of the file (2 kW water heater, 8 % of heating/cooling energy per °C, 10 % of base load from switch-off reminders, 20 kWh per EV charge). For DEMO-1, real cuts alone get to ~604 kWh, not under 600: the agent must say so honestly rather than promise it.
 - Agent loop, registry, prompts and cli are Ghazi's folders; written here because Samira is the only one building right now. @GhaziAldweik please review, and say on the Board if you'd rather own changes from here.
-- `channels/ntfy.py` is Momen's folder; @Thrictical please review.
+- `channels/ntfy.py` and `app.py` are Momen's; @Thrictical please review.
 - `cli.py` defaults "today" to 26 Nov 2026 (the DEMO-1 story). Any other date works with `--as-of`.
 - Each seeded household gets a profile with average kWh/day per appliance over the last 30 days (what a one-time appliance questionnaire would give). `core/options.py` will size actions from it.
 

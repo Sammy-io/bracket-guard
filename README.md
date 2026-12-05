@@ -12,3 +12,12 @@ pip install -r requirements.txt
 copy .env.example .env        # then fill in keys; never commit .env
 pytest
 ```
+
+## Run the agent in the terminal (build step 7)
+```
+python cli.py                       # DEMO-1, "today" = 26 Nov 2026
+python cli.py --reading 18936       # same, giving the reading the household sent
+python cli.py --household HH-07     # any of the 50 synthetic households
+```
+Needs `ANTHROPIC_API_KEY` in `.env`. The run stops at the approval point and waits for you to type a / e / r.
+After approval, reminders are pushed to a link printed on screen (https://ntfy.sh/...): open it in a browser to watch them arrive.

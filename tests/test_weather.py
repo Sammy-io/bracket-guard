@@ -107,3 +107,23 @@ def test_live_open_meteo_amman(online):
     for d in r["days"]:
         assert -15 < d["t_mean"] < 50
         assert d["hdd"] >= 0 and d["cdd"] >= 0
+
+
+def test_get_range_marks_observed_days():
+    class S:
+        def get(self, url, params=None, timeout=None):
+            self.params = params
+            return FakeResp(body=payload(["2026-11-24", "2026-11-25", "2026-11-26"], [15, 15, 15], [5, 5, 5], [10, 10, 10]))
+    s = S()
+    r = weather.get_range("2026-11-24", "2026-11-26", today=dt.date(2026, 11, 26), session=s)
+    assert r["ok"] and s.params["start_date"] == "2026-11-24" and r["past_hdd"] == 16
+    assert weather.get_range("2026-11-26", "2026-11-01")["ok"] is False
+    assert weather.get_range("x", "y")["ok"] is False
+
+
+@pytest.mark.live
+def test_live_open_meteo_range(online):
+    today = dt.date.today()
+    r = weather.get_range(today - dt.timedelta(days=10), today + dt.timedelta(days=3))
+    assert r["ok"], r.get("error")
+    assert any(d["observed"] for d in r["days"]) and any(not d["observed"] for d in r["days"])

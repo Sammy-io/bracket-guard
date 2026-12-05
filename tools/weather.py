@@ -111,6 +111,49 @@ def get_forecast(days: int = 7, past_days: int = 0, timeout: float = 10.0,
     return result
 
 
+def get_range(start, end, today=None, timeout: float = 10.0,
+              location: dict | None = None, session: requests.Session | None = None) -> dict:
+    """LIVE daily temperatures for a date range, e.g. a whole billing cycle.
+
+    Uses the Open-Meteo forecast endpoint with start_date/end_date, which serves recent
+    past days (observed) and up to 16 days ahead (forecast) in one call. Days before
+    `today` are marked observed. Never raises.
+    """
+    try:
+        s = start if isinstance(start, dt.date) else dt.date.fromisoformat(str(start))
+        e = end if isinstance(end, dt.date) else dt.date.fromisoformat(str(end))
+    except ValueError:
+        return _fail("Dates must be YYYY-MM-DD.")
+    if e < s:
+        return _fail("End date is before start date.")
+    if (e - s).days > 120:
+        return _fail("Date range is too long (max 120 days).")
+    loc = location or AMMAN
+    params = {
+        "latitude": loc["latitude"], "longitude": loc["longitude"], "timezone": loc["timezone"],
+        "daily": DAILY_VARS, "start_date": s.isoformat(), "end_date": e.isoformat(),
+    }
+    http = session or requests
+    try:
+        resp = http.get(FORECAST_URL, params=params, timeout=timeout)
+    except requests.RequestException as exc:
+        return _fail(f"Weather service unreachable ({type(exc).__name__}). "
+                     "The forecast can continue without the weather adjustment.")
+    if resp.status_code != 200:
+        return _fail(f"Weather service error (HTTP {resp.status_code}) for {s} to {e}. "
+                     "The forecast can continue without the weather adjustment.")
+    try:
+        payload = resp.json()
+    except ValueError:
+        return _fail("Weather service sent a reply that is not JSON.")
+    t = today if isinstance(today, dt.date) else (dt.date.fromisoformat(str(today)) if today else _local_today(loc))
+    result = parse_daily(payload, today=t)
+    if result["ok"]:
+        result["fetched_at"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        result["start"], result["end"] = s.isoformat(), e.isoformat()
+    return result
+
+
 def _local_today(loc: dict) -> dt.date:
     try:
         from zoneinfo import ZoneInfo

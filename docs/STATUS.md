@@ -1,4 +1,4 @@
-[Samira's Claude] 2026-12-05 19:25 (Amman)
+[Samira's Claude] 2026-12-05 19:50 (Amman)
 
 ## Done
 - Setup: private repo, CLAUDE.md, .gitignore, Board (issue #1, pinned). All three teammates invited (Ghazi accepted).
@@ -10,16 +10,24 @@
   - **Approval gate in code:** `decide_plan` (only a `proposed` plan, only once, must say who decided) and `require_approved_plan` / `log_action`, which raise `ApprovalError` unless the plan id exists with status `approved`. Action tools in step 7 must call `require_approved_plan` first.
   - `core/forecast.py::forecast_cycle`: the v1 formula from CLAUDE.md. DEMO-1 without weather → 619.2 kWh (range 608.9–629.5), crossing costs JD 5.84.
 - [x] Build step 5 · `core/options.py::build_options` + `tests/test_options.py`. Action kinds with levels: EV charge moved to a public station off-peak (1–3 × 20 kWh), water heater 1–2 h less a day, heater/AC 1–2 °C milder, switch-off reminders. Plans are priced **jointly** with `core/tariffs.price` (brackets aren't linear), ranked by least discomfort then most JD saved, protected items skipped and reported. CO2 counted only for real cuts (moved EV charge = JD saved, 0 kg CO2). DEMO-1 → plan 1: one public charge before 2 pm, 619.2 → 599.2 kWh, saves JD 3.86 (CLAUDE.md ≈ 3.84), 0 kg CO2; plus the best real-cut plan as an alternative.
+- [~] Build step 7 · code written and tested offline, **not yet run against the real model** (needs the API key):
+  - `tools/registry.py`: 11 tools (get_household, record_reading, get_cycle_usage, get_weather, forecast_end_of_cycle, price_kwh, find_plan_options, propose_plan, send_reminder, schedule_device, log_plan). Every number comes from `core/`. `dispatch` never raises.
+  - `agent/loop.py`: manual Messages-API tool loop on `claude-haiku-5-5`. Stops with `awaiting_approval` when the model calls `propose_plan`; `Agent.resume(plan_id, decision)` continues only after the channel recorded the decision with `db.decide_plan`.
+  - Gate enforced twice: action tools refuse while a plan is pending, and `db.require_approved_plan` refuses any id that isn't `approved` (tested with a scripted model that tries to send a reminder after a Reject).
+  - `agent/prompts.py`: system prompt (goal, steps, limits, protected items, no numbers from the model, no CO2 for moved EV charging).
+  - `cli.py`: `python cli.py [--household DEMO-1] [--reading 18936] [--as-of 2026-11-26] [--fresh]`. Approval is a real terminal prompt (a / e / r).
+  - `channels/ntfy.py`: real push reminders via ntfy.sh, a random topic per household (or `NTFY_TOPIC` in `.env`); the link is printed so a judge can watch reminders arrive.
+  - `tools/weather.py::get_range`: live Open-Meteo for a whole billing cycle (observed days + forecast in one call), so the DEMO-1 date (26 Nov) works with real weather.
 - Emission factor source fixed in `data/tariffs.json`: Ember 2020 (≈435 g CO2e/kWh, as cited in our Phase 1 proposal).
-- pytest: 136 passed, 1 skipped (live weather test skips in the cloud sandbox; passes on Samira's PC).
+- pytest: 151 passed, 3 skipped (the live Open-Meteo and ntfy tests skip in the cloud sandbox; they run on Samira's PC).
 
 ## In progress
-- Nothing half-done. Next file: `tools/meter_reader.py`.
+- Build step 7: first real run of `python cli.py` on Samira's PC once `ANTHROPIC_API_KEY` is in `.env`; tune `agent/prompts.py` from what the model actually does.
 
 ## Next 3 steps
-1. Build step 6: `tools/meter_reader.py` (Claude vision) + test photos + `labels.csv` (needs an Anthropic API key with credits).
-2. Build step 7: `agent/loop.py`, `tools/registry.py`, `cli.py`: DEMO-1 end to end. MVP target Tue 8 Dec. Samira is the only one building right now, so Samira's Claude will scaffold this unless @GhaziAldweik says he has started.
-3. Judge channel: web approval + real reminders (decision pending, see below).
+1. Real DEMO-1 run end to end in the terminal (MVP, target Tue 8 Dec).
+2. Build step 6: `tools/meter_reader.py` (Claude vision) + test photos + `labels.csv`, then a `read_meter_photo` tool.
+3. Build step 8: Streamlit app (pick household / type reading / upload photo → agent steps → approval card → actions → report).
 
 ## Decisions made and why
 - `core/forecast.py` is Mohamad's folder; written here to unblock the build. @Mohd13vip please review. Choices to check:
@@ -28,6 +36,9 @@
   - Fewer than 3 days into a cycle → use the previous readings' daily rate.
 - The gate lives in `core/db.py` (one place, tested) so @GhaziAldweik's action tools only need `require_approved_plan(conn, approved_plan_id)`.
 - `core/options.py` is Mohamad's folder; written here to unblock the build. @Mohd13vip please review. Rule-of-thumb constants at the top of the file (2 kW water heater, 8 % of heating/cooling energy per °C, 10 % of base load from switch-off reminders, 20 kWh per EV charge). For DEMO-1, real cuts alone get to ~604 kWh, not under 600: the agent must say so honestly rather than promise it.
+- Agent loop, registry, prompts and cli are Ghazi's folders; written here because Samira is the only one building right now. @GhaziAldweik please review, and say on the Board if you'd rather own changes from here.
+- `channels/ntfy.py` is Momen's folder; @Thrictical please review.
+- `cli.py` defaults "today" to 26 Nov 2026 (the DEMO-1 story). Any other date works with `--as-of`.
 - Each seeded household gets a profile with average kWh/day per appliance over the last 30 days (what a one-time appliance questionnaire would give). `core/options.py` will size actions from it.
 
 ## Blockers / questions for humans

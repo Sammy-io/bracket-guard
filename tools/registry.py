@@ -1,4 +1,303 @@
 """Tool schemas + dispatch for the agent loop.
 
-Owner: Ghazi. Scaffolded by Samira's Claude in build step 1; implemented in build step 7.
+Owner: Ghazi. Scaffolded by Samira's Claude in build step 7 (please review).
+
+Every tool here makes a real call (SQLite, Open-Meteo, ntfy.sh) and every number it
+returns is computed in code (CLAUDE.md hard rules 1 and 5). The language model only picks
+which tool to call next and writes the words.
+
+Approval gate (hard rule 4): `propose_plan` stores the plan as 'proposed' and the loop
+stops for the human. Only the approval channel (web button / terminal prompt) can mark it
+approved, through core.db.decide_plan. The action tools (send_reminder, schedule_device,
+log_plan) all call core.db.require_approved_plan first and refuse otherwise.
 """
+from __future__ import annotations
+
+import datetime as dt
+import json
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from channels import ntfy
+from core import db
+from core.forecast import ForecastError, forecast_cycle
+from core.options import OptionsError, build_options
+from core.tariffs import TariffError, cost_of_crossing, next_threshold_kwh, price
+from tools import weather
+
+
+@dataclass
+class ToolContext:
+    conn: Any
+    as_of: dt.date
+    notifier: Callable[..., dict] = ntfy.send
+    weather_session: Any = None
+    usage: dict = field(default_factory=dict)        # household_id -> cycle_usage
+    weather: dict = field(default_factory=dict)      # household_id -> degree-day summary
+    forecast: dict = field(default_factory=dict)     # household_id -> forecast
+    options: dict = field(default_factory=dict)      # household_id -> build_options result
+    awaiting_plan_id: int | None = None              # set by propose_plan: loop must stop
+
+
+def _obj(props: dict, required: list[str]) -> dict:
+    return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
+
+
+HID = {"type": "string", "description": "Household id, e.g. DEMO-1"}
+PLAN_ID = {"type": "integer", "description": "Id of a plan the household APPROVED"}
+
+TOOLS: list[dict] = [
+    {"name": "get_household",
+     "description": "Household profile: people, EV, appliances, protected items it must never touch, latest meter readings.",
+     "input_schema": _obj({"household_id": HID}, ["household_id"])},
+    {"name": "record_reading",
+     "description": "Store a meter reading (kWh shown on the meter). Checks it is a number, not lower than "
+                    "the last reading and not an impossible jump. Use the date of 'today' unless told otherwise.",
+     "input_schema": _obj({"household_id": HID,
+                           "reading_kwh": {"type": "string", "description": "The meter number as given"},
+                           "read_on": {"type": "string", "description": "YYYY-MM-DD, optional"}},
+                          ["household_id", "reading_kwh"])},
+    {"name": "get_cycle_usage",
+     "description": "kWh used so far in the current billing cycle, days elapsed and days left, from stored readings.",
+     "input_schema": _obj({"household_id": HID}, ["household_id"])},
+    {"name": "get_weather",
+     "description": "LIVE Open-Meteo temperatures for Amman over the current billing cycle: heating+cooling "
+                    "degree-days so far and forecast for the days left. Call after get_cycle_usage.",
+     "input_schema": _obj({"household_id": HID}, ["household_id"])},
+    {"name": "forecast_end_of_cycle",
+     "description": "Forecast end-of-cycle kWh (with range) from the cycle usage and, if fetched, the weather. "
+                    "planned_ev_kwh: extra EV charging the household told you about.",
+     "input_schema": _obj({"household_id": HID, "planned_ev_kwh": {"type": "number"}}, ["household_id"])},
+    {"name": "price_kwh",
+     "description": "Bill in JD for a kWh total on the subsidized tariff, its bracket, and the extra JD caused by going over 600.",
+     "input_schema": _obj({"kwh": {"type": "number"}}, ["kwh"])},
+    {"name": "find_plan_options",
+     "description": "Ranked plans that bring the forecast under 600 kWh, with kWh, JD and CO2 for each. "
+                    "Skips the household's protected items. Call after forecast_end_of_cycle.",
+     "input_schema": _obj({"household_id": HID}, ["household_id"])},
+    {"name": "propose_plan",
+     "description": "Store one ranked plan and ask the head of household to Approve / Edit / Reject. "
+                    "After this call STOP: nothing may be sent until the household decides.",
+     "input_schema": _obj({"household_id": HID,
+                           "plan_rank": {"type": "integer", "description": "rank from find_plan_options"},
+                           "message": {"type": "string", "description": "Short message to the household explaining the plan"}},
+                          ["household_id", "plan_rank", "message"])},
+    {"name": "send_reminder",
+     "description": "Send a real push reminder to the household. Only for an APPROVED plan.",
+     "input_schema": _obj({"approved_plan_id": PLAN_ID, "text": {"type": "string"},
+                           "when": {"type": "string", "description": "When it applies, e.g. 'tomorrow 10:00'"}},
+                          ["approved_plan_id", "text"])},
+    {"name": "schedule_device",
+     "description": "Record a device schedule (e.g. water heater on 05:00-06:00 only) and notify the household. "
+                    "Only for an APPROVED plan.",
+     "input_schema": _obj({"approved_plan_id": PLAN_ID, "device": {"type": "string"},
+                           "schedule": {"type": "string"}}, ["approved_plan_id", "device", "schedule"])},
+    {"name": "log_plan",
+     "description": "Log the approved plan as active for this cycle. Only for an APPROVED plan.",
+     "input_schema": _obj({"approved_plan_id": PLAN_ID}, ["approved_plan_id"])},
+]
+ACTION_TOOLS = {"send_reminder", "schedule_device", "log_plan"}
+
+
+def _need(ctx: ToolContext, table: dict, hid: str, step: str) -> dict | None:
+    if hid not in table:
+        return {"ok": False, "error": f"Call {step} for {hid} first."}
+    return None
+
+
+def _household_topic(ctx: ToolContext, hid: str) -> str:
+    import os
+    if os.environ.get("NTFY_TOPIC"):
+        return os.environ["NTFY_TOPIC"]
+    h = db.get_household(ctx.conn, hid)
+    profile = h["profile"]
+    if not profile.get("ntfy_topic"):
+        profile["ntfy_topic"] = ntfy.new_topic(hid)
+        db.upsert_household(ctx.conn, hid, h["people"], h["has_ev"], profile=profile,
+                            protected=h["protected"], cycle_start_day=h["cycle_start_day"])
+    return profile["ntfy_topic"]
+
+
+# ---------------------------------------------------------------- handlers
+
+def t_get_household(ctx, household_id):
+    h = db.get_household(ctx.conn, household_id)
+    if h is None:
+        return {"ok": False, "error": f"Unknown household '{household_id}'. Known: "
+                                      + ", ".join(db.list_households(ctx.conn)[:10])}
+    readings = db.get_readings(ctx.conn, household_id)[-3:]
+    return {"ok": True, **{k: h[k] for k in ("id", "people", "has_ev", "protected")},
+            "profile": {k: v for k, v in h["profile"].items() if k != "ntfy_topic"},
+            "latest_readings": [{"read_on": r["read_on"], "reading_kwh": r["reading_kwh"]} for r in readings],
+            "today": ctx.as_of.isoformat()}
+
+
+def t_record_reading(ctx, household_id, reading_kwh, read_on=None):
+    res = db.add_reading(ctx.conn, household_id, reading_kwh, read_on or ctx.as_of, source="typed")
+    if res.get("ok"):
+        for table in (ctx.usage, ctx.weather, ctx.forecast, ctx.options):
+            table.pop(household_id, None)   # new reading: earlier numbers are stale
+    return res
+
+
+def t_get_cycle_usage(ctx, household_id):
+    res = db.cycle_usage(ctx.conn, household_id, as_of=ctx.as_of)
+    if res.get("ok"):
+        ctx.usage[household_id] = res
+    return res
+
+
+def t_get_weather(ctx, household_id):
+    if (miss := _need(ctx, ctx.usage, household_id, "get_cycle_usage")):
+        return miss
+    u = ctx.usage[household_id]
+    start = dt.date.fromisoformat(u["baseline_on"])
+    end = dt.date.fromisoformat(u["cycle_end"]) - dt.timedelta(days=1)
+    latest = dt.date.fromisoformat(u["latest_on"])
+    res = weather.get_range(start, max(end, start), today=latest, session=ctx.weather_session)
+    if not res.get("ok"):
+        return res
+    days = res["days"]
+    past = [d for d in days if d["date"] < u["latest_on"]]
+    future = [d for d in days if d["date"] >= u["latest_on"]]
+    summary = {
+        "ok": True, "source": "open-meteo (live)",
+        "past_days": len(past), "past_degree_days": round(sum(d["hdd"] + d["cdd"] for d in past), 1),
+        "forecast_days": len(future), "forecast_degree_days": round(sum(d["hdd"] + d["cdd"] for d in future), 1),
+        "past_mean_temp_c": round(sum(d["t_mean"] for d in past) / len(past), 1) if past else None,
+        "forecast_mean_temp_c": round(sum(d["t_mean"] for d in future) / len(future), 1) if future else None,
+    }
+    ctx.weather[household_id] = summary
+    return summary
+
+
+def t_forecast(ctx, household_id, planned_ev_kwh=0.0):
+    if (miss := _need(ctx, ctx.usage, household_id, "get_cycle_usage")):
+        return miss
+    u = ctx.usage[household_id]
+    w = ctx.weather.get(household_id)
+    try:
+        f = forecast_cycle(
+            u["kwh_so_far"], u["days_elapsed"], u["days_left"],
+            past_degree_days=w["past_degree_days"] if w and w["past_days"] == u["days_elapsed"] else None,
+            forecast_degree_days=w["forecast_degree_days"] if w else None,
+            forecast_days=w["forecast_days"] if w else None,
+            planned_ev_kwh=planned_ev_kwh or 0.0,
+            previous_daily_rate=u.get("previous_daily_rate"))
+    except ForecastError as exc:
+        return {"ok": False, "error": str(exc)}
+    f.update(ok=True, household_id=household_id, cycle_end=u["cycle_end"],
+             bill_jd=price(f["forecast_kwh"])["total_jd"],
+             extra_jd_over_600=cost_of_crossing(f["forecast_kwh"]),
+             crosses_600=f["forecast_kwh"] > 600, range_crosses_600=f["high"] > 600)
+    ctx.forecast[household_id] = f
+    return f
+
+
+def t_price(ctx, kwh):
+    try:
+        p = price(kwh)
+        return {"ok": True, **p, "extra_jd_over_600": cost_of_crossing(kwh),
+                "next_threshold_kwh": next_threshold_kwh(kwh)}
+    except TariffError as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def t_options(ctx, household_id):
+    if (miss := _need(ctx, ctx.forecast, household_id, "forecast_end_of_cycle")):
+        return miss
+    f, h = ctx.forecast[household_id], db.get_household(ctx.conn, household_id)
+    try:
+        res = build_options(f["forecast_kwh"], f["days_left"], profile=h["profile"],
+                            daily_rate=f["daily_rate"], has_ev=h["has_ev"], protected=h["protected"],
+                            month=ctx.as_of.month)
+    except OptionsError as exc:
+        return {"ok": False, "error": str(exc)}
+    ctx.options[household_id] = res
+    return {"ok": True, "needed_kwh": res["needed_kwh"], "under_limit": res["under_limit"],
+            "skipped_protected": res["skipped"], "appliance_breakdown_estimated": res["estimated"],
+            "note": res.get("note"),
+            "plans": [{k: p[k] for k in ("rank", "actions", "reaches_limit", "kwh_after", "bill_before_jd",
+                                         "bill_after_jd", "extra_cost_jd", "saved_jd", "real_cut_kwh",
+                                         "co2_kg_saved")} for p in res["plans"]]}
+
+
+def t_propose(ctx, household_id, plan_rank, message):
+    if (miss := _need(ctx, ctx.options, household_id, "find_plan_options")):
+        return miss
+    plans = {p["rank"]: p for p in ctx.options[household_id]["plans"]}
+    if plan_rank not in plans:
+        return {"ok": False, "error": f"No plan with rank {plan_rank}. Ranks: {sorted(plans)}"}
+    u = ctx.usage[household_id]
+    plan = {**plans[plan_rank], "message": message}
+    res = db.create_plan(ctx.conn, household_id, u["cycle_start"], ctx.forecast[household_id], [plan])
+    if res.get("ok"):
+        ctx.awaiting_plan_id = res["plan_id"]
+        res["next"] = "Waiting for the head of household to Approve / Edit / Reject. Do not call any action tool."
+    return res
+
+
+def _gate(ctx, approved_plan_id) -> dict:
+    return db.require_approved_plan(ctx.conn, approved_plan_id)   # raises ApprovalError
+
+
+def t_send_reminder(ctx, approved_plan_id, text, when=None):
+    plan = _gate(ctx, approved_plan_id)
+    body = f"{text} ({when})" if when else text
+    sent = ctx.notifier(_household_topic(ctx, plan["household_id"]), body, title="Bracket Guard reminder")
+    db.log_action(ctx.conn, plan["id"], "send_reminder", {"text": text, "when": when, "delivery": sent},
+                  status="done" if sent.get("ok") else "failed")
+    return sent
+
+
+def t_schedule_device(ctx, approved_plan_id, device, schedule):
+    plan = _gate(ctx, approved_plan_id)
+    sent = ctx.notifier(_household_topic(ctx, plan["household_id"]),
+                        f"New schedule for the {device}: {schedule}", title="Bracket Guard schedule")
+    a = db.log_action(ctx.conn, plan["id"], "schedule_device",
+                      {"device": device, "schedule": schedule, "delivery": sent})
+    return {"ok": True, "action_id": a["action_id"], "notified": sent.get("ok", False),
+            "note": "Schedule recorded and the household notified; no smart plug is connected."}
+
+
+def t_log_plan(ctx, approved_plan_id):
+    plan = _gate(ctx, approved_plan_id)
+    a = db.log_action(ctx.conn, plan["id"], "log_plan",
+                      {"actions": [x["title"] for x in plan["options"][0]["actions"]],
+                       "kwh_after": plan["options"][0]["kwh_after"], "saved_jd": plan["options"][0]["saved_jd"]})
+    return {"ok": True, "action_id": a["action_id"], "plan_id": plan["id"]}
+
+
+HANDLERS = {
+    "get_household": t_get_household, "record_reading": t_record_reading,
+    "get_cycle_usage": t_get_cycle_usage, "get_weather": t_get_weather,
+    "forecast_end_of_cycle": t_forecast, "price_kwh": t_price, "find_plan_options": t_options,
+    "propose_plan": t_propose, "send_reminder": t_send_reminder,
+    "schedule_device": t_schedule_device, "log_plan": t_log_plan,
+}
+
+
+def dispatch(ctx: ToolContext, name: str, args: dict) -> dict:
+    """Run one tool. Never raises: errors come back as {"ok": False, "error": ...}."""
+    handler = HANDLERS.get(name)
+    if handler is None:
+        return {"ok": False, "error": f"Unknown tool '{name}'."}
+    if not isinstance(args, dict):
+        return {"ok": False, "error": "Tool input must be an object."}
+    if name in ACTION_TOOLS and ctx.awaiting_plan_id is not None:
+        # belt and braces: even a valid id is refused while a decision is pending
+        plan = db.get_plan(ctx.conn, ctx.awaiting_plan_id)
+        if plan and plan["status"] == "proposed":
+            return {"ok": False, "error": "REFUSED: the household has not decided yet."}
+    try:
+        return handler(ctx, **args)
+    except db.ApprovalError as exc:
+        return {"ok": False, "error": f"REFUSED by the approval gate: {exc}"}
+    except TypeError as exc:
+        return {"ok": False, "error": f"Bad arguments for {name}: {exc}"}
+    except Exception as exc:  # never crash the loop (hard rule 6)
+        return {"ok": False, "error": f"{name} failed: {type(exc).__name__}: {exc}"}
+
+
+def to_text(result: dict) -> str:
+    return json.dumps(result, ensure_ascii=False, default=str)

@@ -215,6 +215,9 @@ def add_reading(conn, household_id: str, reading_kwh, read_on, source: str = "ty
         if abs(existing["reading_kwh"] - value) < 0.05:
             return {"ok": True, "reading_id": existing["id"], "duplicate": True,
                     "reading_kwh": value, "read_on": day.isoformat()}
+        if value < existing["reading_kwh"]:
+            return _fail(f"This reading ({value:,.0f}) is lower than the one already stored for {day.isoformat()} "
+                         f"({existing['reading_kwh']:,.0f}). Meters only go up: please check the digits.")
         return _fail(f"There is already a reading of {existing['reading_kwh']:,.0f} kWh on "
                      f"{day.isoformat()}. Send a different date or correct that reading first.")
 

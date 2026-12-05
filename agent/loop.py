@@ -23,7 +23,11 @@ from tools.registry import ACTION_TOOLS, TOOLS, ToolContext, dispatch
 MAX_STEPS = 20
 
 
-def _tool_config(force_actions: bool = False):
+REPLAN_TOOLS = ["find_plan_options", "forecast_end_of_cycle", "get_cycle_usage", "get_household",
+                "get_weather", "price_kwh", "propose_plan"]
+
+
+def _tool_config(force_actions: bool = False, force_replan: bool = False):
     """force_actions: after an approval the model MUST call action tools (mode ANY), so an
     approved plan can't end in text that only describes what it would do."""
     from google.genai import types
@@ -35,7 +39,9 @@ def _tool_config(force_actions: bool = False):
         tools=[types.Tool(function_declarations=decls)],
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         tool_config=types.ToolConfig(function_calling_config=types.FunctionCallingConfig(
-            mode="ANY", allowed_function_names=sorted(ACTION_TOOLS))) if force_actions else None,
+            mode="ANY", allowed_function_names=sorted(ACTION_TOOLS))) if force_actions else
+        types.ToolConfig(function_calling_config=types.FunctionCallingConfig(
+            mode="ANY", allowed_function_names=REPLAN_TOOLS)) if force_replan else None,
         temperature=0.2,
     )
 
@@ -53,6 +59,7 @@ class Agent:
         self._pending_parts: list = []         # function responses waiting to be sent with the next user turn
         self.steps: list[dict] = []
         self._carry_out: int | None = None     # approved plan whose actions have not all run yet
+        self._replan = False                   # after an Edit: a new plan must be proposed
         self._done_actions: set = set()
         self.on_step = on_step or (lambda step: None)
 
@@ -93,6 +100,7 @@ class Agent:
                 if kind not in self.ctx.avoid[hid]:
                     self.ctx.avoid[hid].append(kind)
             self.ctx.options.pop(hid, None)  # old options are stale: the model must call find_plan_options again
+            self._replan = True
             msg = (f"The head of household asked to EDIT plan {plan_id}: {note or '(no note)'}. "
                    "Call find_plan_options again (pass anything they don't want touched as avoid), "
                    "then propose a new plan.")
@@ -126,13 +134,14 @@ class Agent:
             if self.ctx.vision_client is None:
                 self.ctx.vision_client = client
             config, forced = _tool_config(), _tool_config(force_actions=True)
+            replan = _tool_config(force_replan=True)
         except llm.LLMUnavailable as exc:
             return {"status": "error", "error": str(exc), "steps": self.steps}
 
         nudges = 0
         for _ in range(MAX_STEPS):
             try:
-                cfg = forced if self._must_act() else config
+                cfg = forced if self._must_act() else (replan if self._replan else config)
                 response, self.model = llm.generate(client, self.contents, cfg, self.model)
             except llm.LLMUnavailable as exc:   # never crash (hard rule 6)
                 return {"status": "error", "error": f"Language model unavailable: {exc}", "steps": self.steps}
@@ -143,6 +152,10 @@ class Agent:
             self.contents.append(cand.content)
 
             calls = response.function_calls or []
+            if not calls and self._replan and nudges < 2:
+                nudges += 1
+                self._user("You have not proposed a new plan yet. Call find_plan_options, then propose_plan.")
+                continue
             if not calls and self._must_act() and nudges < 2:
                 nudges += 1      # the model only described the actions: make it run them
                 self._user(f"You have not carried out approved plan {self._carry_out} yet. Call log_plan and "
@@ -156,6 +169,8 @@ class Agent:
             for call in calls:
                 args = dict(call.args or {})
                 out = dispatch(self.ctx, call.name, args)
+                if call.name == "find_plan_options" and isinstance(out, dict) and out.get("ok") and not out.get("plans"):
+                    self._replan = False     # nothing left to propose (e.g. everything is protected)
                 if call.name in ACTION_TOOLS and isinstance(out, dict) and out.get("ok", True):
                     self._done_actions.add(call.name)
                 step = {"tool": call.name, "input": args, "output": out}
@@ -167,6 +182,7 @@ class Agent:
                 parts.append(part)
 
             if self.ctx.awaiting_plan_id is not None:
+                self._replan = False
                 # stop for the human; the function responses go out with the decision message
                 self._pending_parts = parts
                 plan_id = self.ctx.awaiting_plan_id

@@ -1,6 +1,7 @@
-[Samira's Claude] 2026-12-05 20:28 (Amman)
+[Samira's Claude] 2026-12-05 20:35 (Amman)
 
 ## Done
+- Live re-check of 99217f6: picker, weather for a new household, stop on failed reading, clearing old results all PASS. **Edit still failed live**: Gemini answered "Done." without re-planning. Fixed like Approve: after an Edit the loop switches Gemini to mode ANY limited to the planning tools until a new `propose_plan` succeeds (nudge if it only talks; released if no plans remain). Test: `test_edit_forces_a_new_plan_even_if_model_only_talks`. A lower reading on the same day as a stored one now says "lower", not "already a reading".
 - App click-through on Samira's PC (34db6cc, real Gemini): DEMO-1 approve → 2 ntfy reminders + QR + PDF matching the card exactly; Reject sends nothing; lower reading and letters refused clearly. Fixed what it found:
   - **Edit now honoured in code:** "don't touch the heater" still produced a heater action. `core/options.py::kinds_to_avoid` reads the edit note (needs a "don't / leave / keep / no…" word; word-boundary matching, "water heater" before "heater"), `Agent.resume` adds those kinds to the protected list for this run and drops the stale options, and `find_plan_options` takes an `avoid` list too.
   - **Failed reading stops the run:** if `record_reading` refuses (e.g. lower reading on the same day), `get_cycle_usage` now refuses with STOP, so no plan is built from old data.
@@ -38,7 +39,7 @@
   - `tools/weather.py::get_range`: live Open-Meteo for a whole billing cycle (observed days + forecast in one call), so the DEMO-1 date (26 Nov) works with real weather.
 - [~] Build step 8 · `app.py` Streamlit judge UI (first version): pick a household (DEMO-1 default), optional typed reading or photo upload, "Run the agent", every tool call shown as a step, approval card with forecast / JD at risk / plan / JD and CO2 saved and Approve / Edit / Reject buttons, then the ntfy link where the reminders arrived. Each browser session gets its own copy of the seeded DB. Reads `GEMINI_API_KEY` from `.env` or Streamlit secrets. Smoke test `tests/test_app.py`. **Not yet clicked through with the real model.** Report download comes with step 9.
 - Emission factor source fixed in `data/tariffs.json`: Ember 2020 (≈435 g CO2e/kWh, as cited in our Phase 1 proposal).
-- pytest: 193 passed, 5 skipped here (the 5 live tests run on Samira's PC).
+- pytest: 194 passed, 5 skipped here (the 5 live tests run on Samira's PC).
 
 ## In progress
 - Live re-run of DEMO-1 to confirm approved plans now send real reminders every time.
@@ -61,6 +62,7 @@
 - Each seeded household gets a profile with average kWh/day per appliance over the last 30 days (what a one-time appliance questionnaire would give). `core/options.py` will size actions from it.
 
 ## Blockers / questions for humans
+- @Mohd13vip Forecast early in a cycle: a new household 4 days in (Dec 1–4 mild, next 16 days colder) hits the 1.4 weather clamp, so 90 kWh in 4 days → 940 kWh forecast. Should the weather factor be damped when fewer than ~7 days have passed (e.g. blend toward 1.0)? Judges' live test on 16–17 Dec will be mid-cycle, so less affected.
 - @GhaziAldweik **Demo dates:** DEMO-1 lives in Nov 2026 ("today" = 26 Nov), but judges run it on 14–17 Dec, when live Open-Meteo returns December weather. Options: (a) demo runs "as of 26 Nov" and the weather tool asks Open-Meteo for those past dates (the forecast API serves recent past days), or (b) re-date DEMO-1 to the current cycle when the DB is seeded. Your call for the agent loop; (b) feels more "live".
 - @GhaziAldweik Phase 1 proposal says Telegram. The guide bans changing problem/track without written approval; a channel change probably isn't that, but a one-line email to ieeerasjadara@gmail.com removes the risk. Will you send it?
 - WhatsApp is now optional (video only): does anyone want to set up the Meta test number, or do we skip it?

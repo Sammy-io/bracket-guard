@@ -315,3 +315,19 @@ def test_weather_request_stays_within_16_days(ctx):
                            "kwh_so_far": 50, "days_elapsed": 4, "days_left": 27}
     assert dispatch(ctx, "get_weather", {"household_id": "DEMO-1"})["ok"]
     assert dt.date.fromisoformat(seen["end_date"]) <= dt.date(2026, 12, 20)
+
+
+def test_edit_forces_a_new_plan_even_if_model_only_talks(ctx):
+    agent, model, _ = _proposed(ctx)
+    run_pipeline(ctx)
+    agent.ctx.awaiting_plan_id = None
+    p2 = dispatch(agent.ctx, "propose_plan", {"household_id": "DEMO-1", "plan_rank": 1, "message": "ok?"})["plan_id"]
+    db.decide_plan(ctx.conn, p2, "edited", decided_by="test", note="don't touch the heater")
+    model.script += [reply(text="Done."),                                             # only talks
+                     reply(call("find_plan_options", household_id="DEMO-1")),
+                     reply(call("propose_plan", household_id="DEMO-1", plan_rank=1, message="New plan?"))]
+    r = agent.resume(p2, "edited", "don't touch the heater")
+    assert r["status"] == "awaiting_approval" and r["plan_id"] != p2
+    fc = model.calls[-3]["config"].tool_config.function_calling_config
+    assert fc.mode == "ANY" and "propose_plan" in fc.allowed_function_names
+    assert "send_reminder" not in fc.allowed_function_names

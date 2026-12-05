@@ -1,0 +1,6 @@
+anthropic>=0.40
+requests>=2.31
+python-dotenv>=1.0
+streamlit>=1.40
+fpdf2>=2.7
+pytest>=8.0

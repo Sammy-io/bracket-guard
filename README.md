@@ -1,39 +1,88 @@
-# Bracket Guard
+# Bracket Guard ⚡ — keep a Jordanian home under 600 kWh
 
-AI agent that keeps Jordanian homes under the next electricity bracket (RoboCraft 2.0.0, Phase 2).
+**Live app: https://emerald-bracket-guard.streamlit.app/** (no sign-in, nothing to install)
 
-> Work in progress. Full run instructions and the "try this case first" walkthrough (DEMO-1) come in build step 12. See `CLAUDE.md` and `docs/STATUS.md`.
+Team Emerald Energy · RoboCraft 2.0.0, Phase 2 · Energy track
 
-## Quick start (developers)
+Households on Jordan's subsidized electricity tariff pay 50 / 100 / 200 fils per kWh at 300 / 600 kWh and
+lose their JD 2 monthly support above 600 kWh. Bracket Guard is an AI agent that takes a meter reading
+(typed or a photo), forecasts the end of the billing month with live Amman weather, prices it on the real
+tariff and, if the home will cross 600 kWh, builds the cheapest plan to stay under. **Nothing happens until
+the head of household presses Approve**; then it sends real reminders (ntfy.sh push) and produces an
+end-of-cycle PDF report (kWh, JD and kg CO2 saved).
+
+## Try this first: DEMO-1 (2 minutes, in the live app)
+1. Open the live app. The household list already shows **DEMO-1** (fictional: 4 people, BYD Dolphin charged
+   at home; bills Jul 680, Aug 711, Sep 625, Oct 611 kWh). "Today" is 26 Nov 2026. The meter read 18,420 on
+   1 Nov and 18,936 on 26 Nov. The note says they plan a 20 kWh car charge on 28 Nov.
+2. Press **Run the agent**. Watch each step with its calculation: 516 kWh used in 25 days → live weather for
+   Amman → forecast ≈ **621 kWh** (JD ≈ 49.24, about JD 6.24 more than at 600) → plans priced on the tariff.
+3. The **approval card** shows the proposed plan: charge the car once at a public station before 2 pm (off-peak,
+   103 fils/kWh) plus switch-off reminders → ≈ **596 kWh**, saves ≈ **JD 4.53** and 2 kg CO2.
+   (Exact figures move a little with the real weather.)
+4. Press **Approve**. The plan is logged, reminders are pushed live to an ntfy.sh link (open it or scan the QR
+   code with your phone), and **Download end-of-cycle PDF report** appears.
+5. Try **Edit** (e.g. "don't touch the heater") or **Reject** (nothing is sent) on another run.
+
+## Your own case (unseen input)
+Pick **➕ New household** at the bottom of the list: name, people, electric car yes/no, billing-cycle start
+day, the meter reading at the start of the cycle, anything never to touch; then today's reading or a meter
+photo, and an optional note. Example: 5 people, EV yes, start 12000 on 1 Dec, today 5 Dec reading 12090.
+
+## Sample inputs
+| Input | Household | What happens |
+|---|---|---|
+| (nothing) + default note | DEMO-1 | Main case above: plan, approval, reminders, PDF |
+| reading `12030`, start 12000 on the 1st, today the 5th | New household | "On track" (~313 kWh): stops, no plan, no cuts |
+| reading `12090`, 5 people, EV | New household | Plan over 600; try Edit "don't touch the heater" |
+| start 12000 on 6 Nov (cycle day 6), reading `12640` on 5 Dec, EV | New household | Already past 600: says so plainly, plan to limit the bill |
+| photo `data/meter_photos/m01.png` (true 4,821) … `m10.png` | Any | Gemini vision reads the kWh register (12/12 exact in our test) |
+| `abc12`, `-5`, `١٢٣٤٥` (Arabic digits are accepted) | Any | Clear message, no crash |
+| `99999` | New household | Refused: not a realistic daily use; no plan from old data |
+| A reading lower than the last one | Any | Refused: meters only go up |
+| A photo that is not a meter (screenshot, poster, blank) | Any | "Doesn't look like an electricity meter"; asks for a photo or the typed number |
+| Edit with "don't touch any heater" | After a plan | New plan without room heater and water heater changes |
+
+## Run it locally
+Requirements: Python 3.11+ (tested on 3.12 and 3.13), internet, a free Gemini API key.
 ```
+git clone https://github.com/SamiraSaif07/bracket-guard.git
+cd bracket-guard
 python -m venv .venv
-.venv\Scripts\activate        # Windows  (macOS/Linux: source .venv/bin/activate)
+.venv\Scripts\activate            # Windows   (macOS/Linux: source .venv/bin/activate)
 pip install -r requirements.txt
-copy .env.example .env        # then fill in keys; never commit .env
-pytest
+copy .env.example .env            # macOS/Linux: cp .env.example .env
 ```
+Put your key in `.env`: `GEMINI_API_KEY=...` (free at https://aistudio.google.com/apikey). Optional:
+`GEMINI_MODEL=gemini-3.1-flash-lite`. Never commit `.env`.
 
-## Run the agent in the terminal (build step 7)
 ```
-python cli.py                       # DEMO-1, "today" = 26 Nov 2026
-python cli.py --reading 18936       # same, giving the reading the household sent
-python cli.py --household HH-07     # any of the 50 synthetic households
+streamlit run app.py              # the web app, opens http://localhost:8501
+python cli.py --fresh             # the same agent in the terminal: DEMO-1, approve with a / e / r
+python cli.py --household HH-07   # any of the 50 synthetic households
+python cli.py --photo data/meter_photos/m03.png
+pytest                            # 216 offline tests; `pytest -m live` also calls Gemini, Open-Meteo, ntfy
 ```
-Needs a free `GEMINI_API_KEY` in `.env` (get one at https://aistudio.google.com/apikey). The run stops at the approval point and waits for you to type a / e / r.
-After approval, reminders are pushed to a link printed on screen (https://ntfy.sh/...): open it in a browser to watch them arrive.
+The database (SQLite) is built automatically from `data/households.csv` on first start.
 
-## Run the web app (build steps 8–9)
-```
-streamlit run app.py
-```
-1. **Household:** DEMO-1 (try first), any of HH-01…HH-50, or **➕ New household** at the bottom of the list to enter your own case (people, EV, cycle start reading).
-2. **Reading:** type today's meter reading or upload a meter photo; add an optional note (DEMO-1's note mentions a 20 kWh car charge planned for 28 Nov).
-3. **Run the agent:** every tool call is listed with the calculation behind its numbers.
-4. **Approve / Edit / Reject.** Approve sends real ntfy.sh reminders (link + QR code to open on a phone) and unlocks the **end-of-cycle PDF report** download. Reject sends nothing.
+## If something is down during a live test
+- **Gemini rate limit** (free tier): it tries the other free models, then waits and retries automatically.
+- **Gemini unreachable or no key**: the app finishes in **deterministic mode** (yellow banner): same tools,
+  same numbers, same approval gate, template messages. The demo never stops.
+- **Open-Meteo unreachable**: the forecast uses the same days from stored Amman weather history.
+- **ntfy.sh unreachable**: the plan is still logged; the app says the reminders could not be delivered.
+- The free Gemini tier allows a few runs a minute: if many people use the app at once, wait a minute.
 
-The free Gemini tier allows a few runs a minute: if you see "quota", wait a minute and run again.
+## Where things are
+| Part | Files |
+|---|---|
+| Web app (judge UI, approval card, PDF download) | `app.py` |
+| Agent loop, prompt, Gemini client, offline fallback | `agent/loop.py`, `agent/prompts.py`, `agent/llm.py`, `agent/fallback.py` |
+| Tools the agent calls (+ approval gate, numbers check) | `tools/registry.py`, `tools/weather.py`, `tools/meter_reader.py` |
+| Pricing, forecast, plan options, SQLite | `core/tariffs.py`, `core/forecast.py`, `core/options.py`, `core/db.py` |
+| Reminders, PDF | `channels/ntfy.py`, `reports/report.py` |
+| Data and its sources | `data/` and **[data/README.md](data/README.md)** |
+| Technical description (≤ 2 pages) | [docs/technical-description.pdf](docs/technical-description.pdf) |
+| Deploying your own copy | [docs/deploy.md](docs/deploy.md) |
 
-### If something is down during a live test
-- Gemini rate limit: the app waits and retries automatically (a few seconds).
-- Gemini unreachable or no key: the app finishes in **deterministic mode** (yellow banner): same tools, same numbers, same approval gate, template messages.
-- Open-Meteo unreachable: the forecast uses the same days from stored Amman weather history (`data/weather_amman.csv`).
+All households are synthetic. No real personal data is used anywhere.

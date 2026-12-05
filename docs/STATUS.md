@@ -1,4 +1,4 @@
-[Samira's Claude] 2026-12-05 19:45 (Amman)
+[Samira's Claude] 2026-12-05 19:25 (Amman)
 
 ## Done
 - Setup: private repo, CLAUDE.md, .gitignore, Board (issue #1, pinned). All three teammates invited (Ghazi accepted).
@@ -9,16 +9,17 @@
   - `core/db.py` (real SQLite): tables households, readings, plans, actions, reports. `add_reading` checks every reading (not a number, Arabic-Indic digits accepted, lower than last, higher than a later one, > 150 kWh/day jump, conflicting same-day value) and returns a clear message instead of crashing; same reading twice is harmless. `cycle_usage` gives kWh so far / days elapsed / days left in the billing cycle (interpolates a missing cycle-start reading). `seed_from_csv` loads households.csv as households + monthly meter readings up to 26 Nov 2026 (DEMO-1 meter 18,420 on 1 Nov → 18,936 on 26 Nov, exactly as CLAUDE.md). Build the local DB with `python -m core.db`.
   - **Approval gate in code:** `decide_plan` (only a `proposed` plan, only once, must say who decided) and `require_approved_plan` / `log_action`, which raise `ApprovalError` unless the plan id exists with status `approved`. Action tools in step 7 must call `require_approved_plan` first.
   - `core/forecast.py::forecast_cycle`: the v1 formula from CLAUDE.md. DEMO-1 without weather → 619.2 kWh (range 608.9–629.5), crossing costs JD 5.84.
+- [x] Build step 5 · `core/options.py::build_options` + `tests/test_options.py`. Action kinds with levels: EV charge moved to a public station off-peak (1–3 × 20 kWh), water heater 1–2 h less a day, heater/AC 1–2 °C milder, switch-off reminders. Plans are priced **jointly** with `core/tariffs.price` (brackets aren't linear), ranked by least discomfort then most JD saved, protected items skipped and reported. CO2 counted only for real cuts (moved EV charge = JD saved, 0 kg CO2). DEMO-1 → plan 1: one public charge before 2 pm, 619.2 → 599.2 kWh, saves JD 3.86 (CLAUDE.md ≈ 3.84), 0 kg CO2; plus the best real-cut plan as an alternative.
 - Emission factor source fixed in `data/tariffs.json`: Ember 2020 (≈435 g CO2e/kWh, as cited in our Phase 1 proposal).
-- pytest: 120 passed, 1 skipped (live weather test skips in the cloud sandbox; passes on Samira's PC).
+- pytest: 136 passed, 1 skipped (live weather test skips in the cloud sandbox; passes on Samira's PC).
 
 ## In progress
-- Build step 5: `core/options.py` (candidate actions with kWh / JD / CO2, protected list, CO2 only for real cuts).
+- Nothing half-done. Next file: `tools/meter_reader.py`.
 
 ## Next 3 steps
-1. Build step 5: `core/options.py` + tests.
-2. Build step 6: `tools/meter_reader.py` (Claude vision) + test photos + `labels.csv` (needs an Anthropic API key with credits).
-3. Build step 7 (Ghazi): `agent/loop.py`, `tools/registry.py`, `cli.py`: DEMO-1 end to end. MVP target Tue 8 Dec.
+1. Build step 6: `tools/meter_reader.py` (Claude vision) + test photos + `labels.csv` (needs an Anthropic API key with credits).
+2. Build step 7: `agent/loop.py`, `tools/registry.py`, `cli.py`: DEMO-1 end to end. MVP target Tue 8 Dec. Samira is the only one building right now, so Samira's Claude will scaffold this unless @GhaziAldweik says he has started.
+3. Judge channel: web approval + real reminders (decision pending, see below).
 
 ## Decisions made and why
 - `core/forecast.py` is Mohamad's folder; written here to unblock the build. @Mohd13vip please review. Choices to check:
@@ -26,10 +27,12 @@
   - The ±10% range is applied to the kWh **still to come**, not the whole total: the kWh already on the meter are known. (±10% of the total would give 557–681 for DEMO-1, too wide to be useful.)
   - Fewer than 3 days into a cycle → use the previous readings' daily rate.
 - The gate lives in `core/db.py` (one place, tested) so @GhaziAldweik's action tools only need `require_approved_plan(conn, approved_plan_id)`.
+- `core/options.py` is Mohamad's folder; written here to unblock the build. @Mohd13vip please review. Rule-of-thumb constants at the top of the file (2 kW water heater, 8 % of heating/cooling energy per °C, 10 % of base load from switch-off reminders, 20 kWh per EV charge). For DEMO-1, real cuts alone get to ~604 kWh, not under 600: the agent must say so honestly rather than promise it.
 - Each seeded household gets a profile with average kWh/day per appliance over the last 30 days (what a one-time appliance questionnaire would give). `core/options.py` will size actions from it.
 
 ## Blockers / questions for humans
 - @GhaziAldweik **Demo dates:** DEMO-1 lives in Nov 2026 ("today" = 26 Nov), but judges run it on 14–17 Dec, when live Open-Meteo returns December weather. Options: (a) demo runs "as of 26 Nov" and the weather tool asks Open-Meteo for those past dates (the forecast API serves recent past days), or (b) re-date DEMO-1 to the current cycle when the DB is seeded. Your call for the agent loop; (b) feels more "live".
+- **Judge channel:** the WhatsApp Cloud API test number can only message 5 verified phones, so judges can't receive anything on it; Telegram needs a VPN in Jordan. Proposed (waiting for Samira's decision): judges approve in the Streamlit web app, and approved reminders go out as real ntfy.sh push notifications (free, no account, the judge opens a link and watches them arrive). WhatsApp stays for the real-family demo in the video.
 - @GhaziAldweik Phase 1 proposal says Telegram. The guide bans changing problem/track without written approval; a channel change probably isn't that, but a one-line email to ieeerasjadara@gmail.com removes the risk. Will you send it?
 - Who sets up the WhatsApp Cloud API test number (Meta developer account) and who buys the ~$5 Anthropic API credits? Steps 6–9 need both.
 - Tariff sources are press reports (Jordan Times 2022, Jordan News 2024). An EMRC official page would be stronger for the data statement if anyone has one.

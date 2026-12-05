@@ -87,3 +87,16 @@ def test_dashboard_renders_for_any_household(monkeypatch):
     assert not at.exception and any("HH-07" in s.value for s in at.subheader)
     at.sidebar.selectbox[0].select(at.sidebar.selectbox[0].options[-1]).run()   # new household: no data yet
     assert not at.exception
+
+
+@pytest.mark.skipif(not (ROOT / "data" / "households.csv").exists(), reason="households.csv missing")
+def test_what_if_simulator_updates_in_both_languages(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    at = st_testing.AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+    assert any("What if" in s.value for s in at.subheader)
+    assert any("Over the 600 kWh cliff" in e.value for e in at.error)          # DEMO-1 baseline ~619 kWh
+    ev = next(s for s in at.slider if "EV charging" in s.label)
+    ev.set_value(ev.max).run()
+    assert not at.exception and any("Stays under 600 kWh" in s.value for s in at.success)
+    at.sidebar.radio[0].set_value("ar").run()
+    assert not at.exception and any("شو لو" in s.value for s in at.subheader)

@@ -28,6 +28,12 @@ end-of-cycle PDF report (kWh, JD and kg CO2 saved).
    **car's share of the meter**: for DEMO-1 the car is about a quarter of the kWh but about 40% of the bill,
    because its kWh land in the 200-fils block and cost the JD 2 support. This share is an *estimate* from the
    household's charging profile (one house meter can't separate the car), shown with its formula.
+7. At the bottom of the Dashboard, the **What if…?** simulator: move the sliders (car kWh charged at a public
+   station off-peak, water-heater hours less, heater/AC milder by °C, coming weather warmer/colder) and the
+   end-of-cycle kWh, the exact bracket bill, JD saved, kg CO2 avoided and a "stays under 600 kWh / keeps the
+   JD 2 support" badge update instantly. Pure `core/` math, no AI call, in English and Arabic. For DEMO-1
+   before running the agent (no weather): 619.2 kWh, JD 48.84, over 600; car slider to 20 kWh → 599.2 kWh,
+   under 600 (JD 42.92), saves JD 3.86 after JD 2.06 of station charging.
 
 ## العربية and voice notes
 Choose **العربية** at the top of the sidebar: the whole app switches to Jordanian Arabic with a right-to-left
@@ -77,7 +83,7 @@ python cli.py --fresh             # the same agent in the terminal: DEMO-1, appr
 python cli.py --household HH-07   # any of the 50 synthetic households
 python cli.py --photo data/meter_photos/m03.png
 python cli.py --audio note.wav --lang ar   # a voice note (WAV/MP3/M4A/OGG), messages in Arabic
-pytest                            # 271 offline tests; `pytest -m live` also calls Gemini, Open-Meteo, ntfy
+pytest                            # 291 offline tests; `pytest -m live` also calls Gemini, Open-Meteo, ntfy
 ```
 The database (SQLite) is built automatically from `data/households.csv` on first start.
 

@@ -1,3 +1,27 @@
+[Samira's Claude] 2026-12-06 00:45 (Amman)
+
+## Done
+- **What-if simulator** at the bottom of the Dashboard tab (Samira, 6 Dec 00:16). `core/simulator.py::simulate` (pure, no network, no model): sliders for car kWh moved to a public station off-peak, water-heater hours less a day, heater/AC milder by °C, coming weather ± °C → end-of-cycle kWh, exact EMRC bracket bill, JD saved vs baseline (after public-charging cost), kg CO2 avoided (real cuts only), and a badge "stays under 600 kWh, keeps the JD 2 support" or "over the cliff by X kWh". Same rules as `core/options.py` (2 kW water heater, half its energy max, 8 %/°C); weather moves the baseline (heating −8 %/°C warmer, cooling +8 %/°C), not the savings. Baseline = the agent's live-weather forecast if the agent has run, else kWh so far × days left without weather (said on screen). English + Arabic. Sliders that don't apply (no EV, no heating/cooling) are hidden. @Mohd13vip please review the weather rule.
+- DEMO-1 before any agent run: 619.2 kWh / JD 48.84 (over); car 20 kWh → 599.2 / JD 42.92, saves JD 3.86 after JD 2.06 station charging, 0 kg CO2, under 600; water heater −1 h → 611.1 / JD 47.23, saves 1.61, 3.5 kg; heater −2 °C → 616.6 / 48.33, 1.1 kg; weather −3 °C → 623.0 / 49.61.
+- Arabic DEMO-1 note now reads «بدنا نشحن السيارة بالبيت يوم 28 تشرين الثاني، حوالي 20 kWh.»
+- Tests: `tests/test_simulator.py` (19: baseline, car = money not CO2, caps, matches options module, weather, exact bracket checks 600/611/619/711, badge at exactly 600, joint pricing, bad values) + an app test in both languages. **291 passed, 5 skipped.** README (step 7 of the walkthrough) and technical description updated; **PDF still 2 pages.**
+
+## In progress
+- Live check of the simulator on Samira's PC and the live app.
+
+## Next 3 steps
+1. Separate Gemini key for the live app (Samira's call), then a real phone voice note.
+2. Video (component 6).
+3. Committee read access to the private repo.
+
+## Decisions made and why
+- Weather shift changes the baseline, not "JD saved": the household doesn't control the weather, so savings compare like with like.
+
+## Blockers / questions for humans
+- Same as below.
+
+---
+
 [Samira's Claude] 2026-12-06 00:05 (Amman)
 
 ## Done

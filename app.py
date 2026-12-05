@@ -43,7 +43,10 @@ from channels import ntfy  # noqa: E402
 from core import db  # noqa: E402
 from core.ev_share import for_household as ev_share_for  # noqa: E402
 from core.history import THRESHOLDS, before_after, cycle_series, usage_by_period  # noqa: E402
+from core.forecast import forecast_cycle  # noqa: E402
 from core.i18n import LANGS, action_title  # noqa: E402
+from core.options import appliance_breakdown  # noqa: E402
+from core.simulator import SimulatorError, ev_available_kwh, simulate  # noqa: E402
 from reports.report import build_report  # noqa: E402
 
 st.set_page_config(page_title="Bracket Guard", page_icon="⚡", layout="centered")
@@ -69,7 +72,7 @@ LABELS_AR = {
     "300 kWh: 50 -> 100 fils": "300 kWh: من 50 لـ 100 فلس",
     "600 kWh: 100 -> 200 fils, JD 2 support lost": "600 kWh: من 100 لـ 200 فلس، وبيروح دعم 2 دينار",
 }
-DEMO_NOTE_AR = "بدنا نشحن السيارة بالبيت يوم 28 نوفمبر، تقريباً 20 kWh."
+DEMO_NOTE_AR = "بدنا نشحن السيارة بالبيت يوم 28 تشرين الثاني، حوالي 20 kWh."
 
 
 def tl(label: str) -> str:
@@ -478,6 +481,83 @@ def show_dashboard(conn, hid, as_of):
                    f"Average {full['kwh'].mean():.0f} kWh, bills JD {full['bill_jd'].min():.2f}–{full['bill_jd'].max():.2f}.")
 
 
+def show_simulator(conn, hid, as_of):
+    """What-if sliders. Every number from core/simulator.py (no model call), so it updates instantly."""
+    h = db.get_household(conn, hid)
+    if h is None:
+        return
+    st.divider()
+    st.subheader(tr("🎛️ What if…? Try your own changes", "🎛️ شو لو…؟ جرّب تغييراتك"))
+    result = st.session_state.get("result") if st.session_state.get("hid") == hid else None
+    forecast = _latest_output(result, "forecast_end_of_cycle")
+    live = forecast is not None
+    if forecast is None:                      # no agent run yet: same formula, no weather adjustment
+        u = db.cycle_usage(conn, hid, as_of=as_of)
+        if not u or not u.get("ok"):
+            st.caption(tr("Needs this cycle's readings first.", "بدها قراءات هالدورة أول."))
+            return
+        try:
+            forecast = forecast_cycle(u["kwh_so_far"], u["days_elapsed"], u["days_left"])
+        except ValueError as exc:
+            st.caption(str(exc))
+            return
+    breakdown, estimated = appliance_breakdown(h.get("profile"), forecast["daily_rate"], as_of.month, h["has_ev"])
+    st.caption(tr("Baseline: the agent's forecast with live weather." if live else
+                  "Baseline: kWh so far × days left, without weather (run the agent for the live-weather forecast).",
+                  "الأساس: توقع الوكيل مع الطقس المباشر." if live else
+                  "الأساس: الاستهلاك لحد هلّق × الأيام الباقية بدون طقس (شغّل الوكيل للتوقع مع الطقس المباشر).")
+               + tr(f" {forecast['days_left']} days left.", f" باقي {forecast['days_left']} يوم."))
+
+    ev_max = ev_available_kwh(breakdown, forecast["days_left"], forecast.get("planned_ev_kwh", 0.0))
+    c1, c2 = st.columns(2)
+    k = f"sim_{hid}_"
+    ev = 0 if ev_max < 5 else c1.slider(tr("EV charging moved to a public station off-peak (kWh)", "شحن السيارة المنقول لمحطة عامة خارج الذروة (kWh)"),
+                   0, int(ev_max // 5 * 5), 0, step=5, key=k + "ev",
+                   help=tr("Off the house meter, but the car still uses it: saves money, not CO2.",
+                           "بينزل عن عداد البيت بس السيارة بتستهلكه: بيوفّر مصاري مش CO2."))
+    wh = 0.0 if breakdown["water_heater"] <= 0 else c2.slider(tr("Water heater: hours less per day", "سخان الماء: ساعات أقل باليوم"),
+                   0.0, 4.0, 0.0, step=0.5, key=k + "wh")
+    sp = 0 if breakdown["heating"] + breakdown["cooling"] <= 0 else c1.slider(tr("Heater / AC milder by (°C)", "الصوبة / المكيف أخف بـ (°C)"), 0, 4, 0, key=k + "sp",
+                   help=tr("Heater lower in winter, AC higher in summer.", "الصوبة أوطى بالشتا، المكيف أعلى بالصيف."))
+    wx = c2.slider(tr("Coming weather vs forecast (°C, + = warmer)", "الطقس الجاي مقارنة بالتوقع (°C، + = أدفى)"),
+                   -6, 6, 0, key=k + "wx")
+    try:
+        sim = simulate(forecast, breakdown, ev_shift_kwh=ev, water_heater_hours=wh,
+                       setpoint_delta_c=sp, weather_shift_c=wx)
+    except SimulatorError as exc:
+        st.caption(str(exc))
+        return
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric(tr("End of cycle", "آخر الدورة"), f"{sim['kwh_after']:.1f} kWh",
+              (f"{sim['kwh_after'] - sim['baseline_kwh']:+.1f} kWh"
+               if sim["kwh_after"] != sim["baseline_kwh"] else None), delta_color="inverse")
+    c2.metric(tr("Bill (EMRC brackets)", "الفاتورة (شرائح الهيئة)"), jd(sim["bill_after_jd"]),
+              tr("baseline ", "الأساس ") + jd(sim["bill_baseline_jd"]), delta_color="off")
+    c3.metric(tr("Saved vs baseline", "التوفير عن الأساس"), jd(sim["saved_jd"]),
+              (tr("after ", "بعد ") + jd(sim["public_charging_jd"]) + tr(" station charging", " شحن بالمحطة"))
+              if sim["public_charging_jd"] else None, delta_color="off")
+    c4.metric(tr("CO2 avoided", "CO2 أقل"), f"{sim['co2_kg_avoided']:.1f} " + tr("kg", "كغ"))
+    if sim["under_limit"]:
+        st.success(tr(f"✅ Stays under 600 kWh ({abs(sim['kwh_to_limit']):.1f} kWh to spare): "
+                      f"no 200-fils kWh, and the JD {sim['support_jd']:.0f} monthly support is kept.",
+                      f"✅ بتضل تحت 600 kWh (باقي {abs(sim['kwh_to_limit']):.1f} kWh): ما في kWh بـ200 فلس، "
+                      f"والدعم الشهري {sim['support_jd']:.0f} دينار بيضل."))
+    else:
+        st.error(tr(f"⚠️ Over the 600 kWh cliff by {sim['kwh_to_limit']:.1f} kWh: those kWh cost 200 fils "
+                    "and the JD 2 monthly support is lost.",
+                    f"⚠️ فوق حد 600 kWh بـ {sim['kwh_to_limit']:.1f} kWh: هدول سعرهم 200 فلس وبيروح الدعم الشهري 2 دينار."))
+    parts = [tr(f"weather {sim['weather_kwh']:+.1f}", f"الطقس {sim['weather_kwh']:+.1f}"),
+             tr(f"car moved −{sim['ev_moved_kwh']:.1f}", f"السيارة −{sim['ev_moved_kwh']:.1f}"),
+             tr(f"water heater −{sim['water_heater_cut_kwh']:.1f}", f"السخان −{sim['water_heater_cut_kwh']:.1f}"),
+             tr(f"heater/AC −{sim['setpoint_cut_kwh']:.1f}", f"الصوبة/المكيف −{sim['setpoint_cut_kwh']:.1f}")]
+    st.caption(f"{sim['forecast_kwh']:.1f} kWh · " + " · ".join(parts) + f" = {sim['kwh_after']:.1f} kWh. "
+               + tr("Same rules as the agent's plans (2 kW water heater, 8 % per °C); CO2 counts real cuts only.",
+                    "نفس قواعد خطط الوكيل (سخان 2 kW، و8% لكل درجة)؛ الـCO2 بس للتوفير الحقيقي.")
+               + (tr(" Appliance split estimated from the daily rate.", " توزيع الأجهزة تقديري من المعدل اليومي.")
+                  if estimated else ""))
+
+
 def qr_png(url: str) -> bytes | None:
     try:
         import segno
@@ -634,6 +714,7 @@ def main():
     tab_agent, tab_dash = st.tabs([tr("🤖 Agent", "🤖 الوكيل"), tr("📊 Dashboard", "📊 لوحة الاستهلاك")])
     with tab_dash:
         show_dashboard(conn, hid, as_of)
+        show_simulator(conn, hid, as_of)
     with tab_agent:
         agent_view(conn)
 

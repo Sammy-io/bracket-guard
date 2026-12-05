@@ -157,7 +157,10 @@ def show_approval(result):
     c1.metric("After the plan", f"{plan['kwh_after']:.0f} kWh")
     c2.metric("Saves", f"JD {plan['saved_jd']:.2f}")
     c3.metric("CO2 saved", f"{plan['co2_kg_saved']:.1f} kg")
-    if not plan["reaches_limit"]:
+    if f.get("already_over_600"):
+        st.info("This home is already past 600 kWh this cycle, so the monthly support is lost. "
+                "The plan still lowers the bill: every kWh above 600 costs 200 fils.")
+    elif not plan["reaches_limit"]:
         st.info("This plan gets closer but does not reach 600 kWh.")
     if result.get("message"):
         st.markdown("**Message to the household**")
@@ -274,7 +277,7 @@ def main():
             agent = Agent(conn, as_of=as_of)
             with st.spinner("The agent is working…"):
                 result = agent.run(hid, reading_kwh=reading or None, note=note or None, photo_path=photo_path)
-            st.session_state.update(agent=agent, result=result, hid=hid, approved_plan_id=None)
+            st.session_state.update(agent=agent, result=result, hid=hid, approved_plan_id=None, last_decision=None)
 
     if not run and st.session_state.get("result") and st.session_state.get("hid") not in (None, hid):
         for k in ("result", "agent", "approved_plan_id"):   # another household was picked: clear old results
@@ -317,6 +320,7 @@ def main():
                 return
             if decision == "approved":
                 st.session_state.approved_plan_id = result["plan_id"]
+            st.session_state.last_decision = decision
             with st.spinner("Carrying out your decision…"):
                 st.session_state.result = agent.resume(result["plan_id"], decision, edit_note or None)
             st.rerun()
@@ -325,7 +329,12 @@ def main():
         if "quota" in result["error"].lower():
             st.caption("The free Gemini tier allows a few runs a minute. Wait about a minute, then press Run again.")
     else:
-        st.success(result.get("message") or "Done.")
+        msg = (result.get("message") or "").strip()
+        if st.session_state.get("last_decision") == "rejected":
+            st.info("Plan rejected. Nothing was sent and nothing was logged as an action."
+                    + (f"  \n{msg}" if msg and msg.lower() not in ("done", "done.") else ""))
+        else:
+            st.success(msg or "Done.")
 
     pid = st.session_state.get("approved_plan_id")
     if pid and result["status"] != "awaiting_approval":

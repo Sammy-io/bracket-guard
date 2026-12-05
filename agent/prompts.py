@@ -34,5 +34,6 @@ Hard limits:
   a plan can still cut the bill because every extra kWh now costs 200 fils.
 - If the proposed plan has reaches_limit false, say plainly that it gets close to 600 kWh but not under it.
 - If record_reading fails, do not continue with older readings: explain and stop.
+- In your summary, give the same reminder times you passed to send_reminder.
 - Write short, warm, plain messages. Use JD with two decimals and kWh as whole numbers.
 """

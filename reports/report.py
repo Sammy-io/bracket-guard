@@ -19,6 +19,18 @@ from core import db
 from core.tariffs import emission_factor, load_tariffs, price
 
 TITLE_BLUE = (20, 60, 120)
+
+
+def _amman(ts: str | None) -> str:
+    """SQLite 'YYYY-MM-DD HH:MM:SS' in UTC -> Amman local time, labelled."""
+    if not ts:
+        return "?"
+    try:
+        from zoneinfo import ZoneInfo
+        t = dt.datetime.fromisoformat(str(ts)).replace(tzinfo=dt.timezone.utc)
+        return f"{t.astimezone(ZoneInfo('Asia/Amman')):%Y-%m-%d %H:%M} (Amman time)"
+    except Exception:
+        return f"{ts} UTC"
 GREY = (90, 90, 90)
 
 
@@ -151,7 +163,7 @@ def build_report(conn, plan_id: int, out_path: str | Path | None = None) -> dict
     heading("Approved plan")
     for a in chosen.get("actions", []):
         line(f"- {a.get('title', a) if isinstance(a, dict) else a}")
-    line(f"Decision: {plan['status']} by {plan.get('decided_by') or '?'} at {plan.get('decided_at') or '?'} UTC.")
+    line(f"Decision: {plan['status']} by {plan.get('decided_by') or '?'} on {_amman(plan.get('decided_at'))}.")
 
     heading("What was done after approval")
     if not actions:
@@ -174,7 +186,7 @@ def build_report(conn, plan_id: int, out_path: str | Path | None = None) -> dict
     for s in _sources():
         pdf.multi_cell(w, 4.5, _latin(s), new_x="LMARGIN", new_y="NEXT")
     pdf.set_text_color(*GREY)
-    pdf.multi_cell(w, 4.5, _latin(f"Generated {dt.datetime.now():%Y-%m-%d %H:%M} by Bracket Guard. All figures "
+    pdf.multi_cell(w, 4.5, _latin(f"Generated {_amman(dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%d %H:%M:%S'))} by Bracket Guard. All figures "
                                   "computed by code from stored readings and the tariff; synthetic household."),
                    new_x="LMARGIN", new_y="NEXT")
 

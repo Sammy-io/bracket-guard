@@ -296,6 +296,8 @@ def _matches(value: float, known: set) -> bool:
         for nd in (0, 1, 2, 3):
             if abs(round(k, nd) - value) < 1e-9 or abs(round(k * 1000) - value) < 1e-9:  # JD 0.103 = 103 fils
                 return True
+        if value.is_integer() and k >= 0 and int(k) == value:      # decimals dropped: 1567.5 -> 1567
+            return True
     return False
 
 

@@ -23,7 +23,7 @@ from tools.registry import ACTION_TOOLS, TOOLS, ToolContext, dispatch
 MAX_STEPS = 20
 
 
-REPLAN_TOOLS = ["find_plan_options", "forecast_end_of_cycle", "get_cycle_usage", "get_household",
+REPLAN_TOOLS = ["find_plan_options", "forecast_end_of_cycle", "get_cycle_usage", "get_household", "get_ev_share",
                 "get_weather", "price_kwh", "propose_plan"]
 
 

@@ -23,6 +23,11 @@ end-of-cycle PDF report (kWh, JD and kg CO2 saved).
 4. Press **Approve**. The plan is logged, reminders are pushed live to an ntfy.sh link (open it or scan the QR
    code with your phone), and **Download end-of-cycle PDF report** appears.
 5. Try **Edit** (e.g. "don't touch the heater") or **Reject** (nothing is sent) on another run.
+6. Open the **📊 Dashboard** tab: this cycle's kWh against the 300 and 600 kWh lines (measured, forecast with its
+   range, and with the plan), the bill and kWh before vs after the plan, 12 months of history, and the
+   **car's share of the meter**: for DEMO-1 the car is about a quarter of the kWh but about 40% of the bill,
+   because its kWh land in the 200-fils block and cost the JD 2 support. This share is an *estimate* from the
+   household's charging profile (one house meter can't separate the car), shown with its formula.
 
 ## Your own case (unseen input)
 Pick **➕ New household** at the bottom of the list: name, people, electric car yes/no, billing-cycle start
@@ -61,7 +66,7 @@ streamlit run app.py              # the web app, opens http://localhost:8501
 python cli.py --fresh             # the same agent in the terminal: DEMO-1, approve with a / e / r
 python cli.py --household HH-07   # any of the 50 synthetic households
 python cli.py --photo data/meter_photos/m03.png
-pytest                            # 216 offline tests; `pytest -m live` also calls Gemini, Open-Meteo, ntfy
+pytest                            # 228 offline tests; `pytest -m live` also calls Gemini, Open-Meteo, ntfy
 ```
 The database (SQLite) is built automatically from `data/households.csv` on first start.
 
@@ -80,6 +85,7 @@ The database (SQLite) is built automatically from `data/households.csv` on first
 | Agent loop, prompt, Gemini client, offline fallback | `agent/loop.py`, `agent/prompts.py`, `agent/llm.py`, `agent/fallback.py` |
 | Tools the agent calls (+ approval gate, numbers check) | `tools/registry.py`, `tools/weather.py`, `tools/meter_reader.py` |
 | Pricing, forecast, plan options, SQLite | `core/tariffs.py`, `core/forecast.py`, `core/options.py`, `core/db.py` |
+| Car's share of the meter, dashboard data | `core/ev_share.py`, `core/history.py` |
 | Reminders, PDF | `channels/ntfy.py`, `reports/report.py` |
 | Data and its sources | `data/` and **[data/README.md](data/README.md)** |
 | Technical description (≤ 2 pages) | [docs/technical-description.pdf](docs/technical-description.pdf) |

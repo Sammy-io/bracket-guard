@@ -55,6 +55,8 @@ class Fallback:
                        planned_ev_kwh=planned_ev_from_note(note))
         if not f.get("ok"):
             return {"status": "done", "message": f["error"]}
+        if h.get("has_ev"):
+            self._call("get_ev_share", household_id=household_id)
         weather_note = "" if w.get("ok") else " (live weather unavailable, so no weather adjustment)"
         if not f["crosses_600"] and not f["range_crosses_600"]:
             return {"status": "done", "message":

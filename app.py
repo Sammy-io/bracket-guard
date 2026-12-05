@@ -20,6 +20,8 @@ import re
 import tempfile
 from pathlib import Path
 
+import altair as alt
+import pandas as pd
 import streamlit as st
 
 try:
@@ -39,6 +41,8 @@ except Exception:
 from agent.loop import Agent  # noqa: E402
 from channels import ntfy  # noqa: E402
 from core import db  # noqa: E402
+from core.ev_share import for_household as ev_share_for  # noqa: E402
+from core.history import THRESHOLDS, before_after, cycle_series, usage_by_period  # noqa: E402
 from reports.report import build_report  # noqa: E402
 
 st.set_page_config(page_title="Bracket Guard", page_icon="⚡", layout="centered")
@@ -165,9 +169,136 @@ def show_approval(result):
                 "The plan still lowers the bill: every kWh above 600 costs 200 fils.")
     elif not plan["reaches_limit"]:
         st.info("This plan gets closer but does not reach 600 kWh.")
+    hh = db.get_household(session_conn(), result["plan"]["household_id"])
+    if hh and hh.get("has_ev"):
+        show_ev_share(ev_share_for(hh, f, month=dt.date.fromisoformat(result["plan"]["cycle_start"]).month),
+                      compact=True)
     if result.get("message"):
         st.markdown("**Message to the household**")
         st.markdown(f"> {result['message']}")
+
+
+# ------------------------------------------------------------------ EV share + dashboard
+
+def show_ev_share(ev: dict, compact: bool = False):
+    """The car's share of the shared house meter. Always labelled as an estimate."""
+    if not ev or not ev.get("ok"):
+        return
+    st.markdown("**🚗 Car charging on the house meter (estimate)**")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Car kWh this cycle", f"{ev['ev_kwh']:.0f} kWh", f"{ev['ev_pct_kwh']:.0f}% of the meter", delta_color="off")
+    c2.metric("Car's share of the bill", f"JD {ev['ev_jd']:.2f}", f"{ev['ev_pct_jd']:.0f}% of the bill", delta_color="off")
+    c3.metric("What each car kWh really costs", f"{ev['ev_fils_per_kwh']} fils",
+              "pushes the home over 600" if ev["ev_pushes_over_600"] else "", delta_color="off")
+    if not compact:
+        st.caption(f"On a dedicated EV meter at the home off-peak rate (05:00–14:00) the same kWh would cost "
+                   f"JD {ev['dedicated_meter_offpeak_jd']:.2f}. Bill without the car: JD {ev['bill_without_ev_jd']:.2f}.")
+    st.caption(f"Estimate, not metered: one house meter can't separate the car. Car kWh = "
+               f"{ev['ev_kwh_per_day']} kWh/day ({ev['estimated_from']}) × {ev['cycle_days']} days"
+               + (f" + {ev['planned_ev_kwh']:.0f} kWh planned" if ev.get("planned_ev_kwh") else "")
+               + "; car JD = bill with the car − bill without it.")
+
+
+def _latest_output(result, tool):
+    for s in reversed((result or {}).get("steps", [])):
+        if s["tool"] == tool and isinstance(s["output"], dict) and s["output"].get("ok", True):
+            return s["output"]
+    return None
+
+
+def _rules(y_max, labels=True):
+    t = pd.DataFrame([r for r in THRESHOLDS if r["kwh"] <= y_max * 1.15])
+    if t.empty:
+        return None
+    rule = alt.Chart(t).mark_rule(strokeDash=[6, 4], color="#c0392b").encode(y="kwh:Q")
+    if not labels:
+        return rule
+    text = alt.Chart(t).mark_text(align="left", dx=4, dy=-6, color="#c0392b", fontSize=11).encode(
+        y="kwh:Q", text="label:N", x=alt.value(4))
+    return rule + text
+
+
+def show_dashboard(conn, hid, as_of):
+    """Charts for the household picked in the sidebar. All numbers from core/, none from the model."""
+    h = db.get_household(conn, hid)
+    if h is None:
+        st.info("Run the agent for this new household first; its dashboard appears here.")
+        return
+    result = st.session_state.get("result") if st.session_state.get("hid") == hid else None
+    usage = _latest_output(result, "get_cycle_usage") or db.cycle_usage(conn, hid, as_of=as_of)
+    forecast = _latest_output(result, "forecast_end_of_cycle")
+    plan = None
+    prop = _latest_output(result, "propose_plan")
+    if prop and prop.get("plan_id"):
+        stored = db.get_plan(conn, prop["plan_id"])
+        if stored:
+            plan, forecast = stored["options"][0], forecast or stored["forecast"]
+
+    st.subheader(f"📊 {hid} · this billing cycle")
+    if not usage or not usage.get("ok"):
+        st.info(usage.get("error") if usage else "No readings yet.")
+    else:
+        if forecast:
+            pts = pd.DataFrame(cycle_series(usage, forecast, plan))
+            y_max = float(pts["kwh"].max())
+            colors = alt.Scale(domain=["Measured", "Forecast", "Forecast low", "Forecast high", "With the plan"],
+                               range=["#145090", "#e67e22", "#f5cba7", "#f5cba7", "#27ae60"])
+            lines = alt.Chart(pts).mark_line(point=True).encode(
+                x=alt.X("date:T", title=None), y=alt.Y("kwh:Q", title="kWh this cycle (cumulative)"),
+                color=alt.Color("series:N", scale=colors, title=None),
+                strokeDash=alt.condition("datum.series == 'Forecast low' || datum.series == 'Forecast high'",
+                                         alt.value([3, 3]), alt.value([1, 0])),
+                tooltip=["series:N", "date:T", "kwh:Q"])
+            rules = _rules(max(y_max, 600))
+            st.altair_chart((lines + rules) if rules is not None else lines, use_container_width=True)
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Used so far", f"{usage['kwh_so_far']:.0f} kWh", f"{usage['days_elapsed']} days", delta_color="off")
+            c2.metric("Forecast", f"{forecast['forecast_kwh']:.0f} kWh",
+                      f"{forecast['low']:.0f}–{forecast['high']:.0f}", delta_color="off")
+            c3.metric("Bill if nothing changes", f"JD {forecast['bill_jd']:.2f}")
+        else:
+            st.caption(f"Used so far: {usage['kwh_so_far']:.0f} kWh in {usage['days_elapsed']} days. "
+                       "Run the agent to see the forecast against the 300 and 600 kWh lines.")
+
+    if forecast and plan:
+        st.subheader("Before vs after the plan")
+        ba = pd.DataFrame(before_after(forecast, plan))
+        c1, c2 = st.columns(2)
+        base = alt.Chart(ba).encode(x=alt.X("case:N", title=None, sort=None, axis=alt.Axis(labelAngle=0)),
+                                    color=alt.Color("case:N", legend=None,
+                                                    scale=alt.Scale(domain=["Without the plan", "With the plan"],
+                                                                    range=["#e67e22", "#27ae60"])))
+        kwh = base.mark_bar().encode(y=alt.Y("kwh:Q", title="kWh"), tooltip=["case", "kwh"])
+        kwh_text = base.mark_text(dy=-8).encode(y="kwh:Q", text=alt.Text("kwh:Q", format=".0f"))
+        r = _rules(float(ba["kwh"].max()), labels=False)
+        c1.altair_chart(kwh + kwh_text + r if r is not None else kwh + kwh_text, use_container_width=True)
+        jd = base.mark_bar().encode(y=alt.Y("jd:Q", title="JD (incl. public charging)"), tooltip=["case", "jd"])
+        jd_text = base.mark_text(dy=-8).encode(y="jd:Q", text=alt.Text("jd:Q", format=".2f"))
+        c2.altair_chart(jd + jd_text, use_container_width=True)
+        st.caption("Dashed lines: 300 and 600 kWh. JD with the plan includes what the public charging costs.")
+
+    if forecast and h.get("has_ev"):
+        show_ev_share(ev_share_for(h, forecast, month=as_of.month))
+
+    st.subheader("Past months")
+    periods = usage_by_period(db.get_readings(conn, hid))
+    if not periods:
+        st.caption("Not enough meter readings yet for a history (needs two readings).")
+        return
+    hist = pd.DataFrame(periods)
+    hist["block"] = hist["kwh"].apply(lambda k: "over 600" if k > 600 else ("301–600" if k > 300 else "up to 300"))
+    bars = alt.Chart(hist).mark_bar().encode(
+        x=alt.X("label:N", sort=None, title=None), y=alt.Y("kwh:Q", title="kWh"),
+        color=alt.Color("block:N", title="Tariff block",
+                        scale=alt.Scale(domain=["up to 300", "301–600", "over 600"],
+                                        range=["#27ae60", "#e67e22", "#c0392b"])),
+        tooltip=["label:N", "kwh:Q", "days:Q", "bill_jd:Q"])
+    r = _rules(float(hist["kwh"].max()))
+    st.altair_chart(bars + r if r is not None else bars, use_container_width=True)
+    full = hist[~hist["partial"]]
+    if not full.empty:
+        st.caption(f"{len(full)} full months: {int((full['kwh'] > 600).sum())} over 600 kWh. "
+                   f"Average {full['kwh'].mean():.0f} kWh, bills JD {full['bill_jd'].min():.2f}–{full['bill_jd'].max():.2f}.")
 
 
 def qr_png(url: str) -> bytes | None:
@@ -285,6 +416,14 @@ def main():
     if not run and st.session_state.get("result") and st.session_state.get("hid") not in (None, hid):
         for k in ("result", "agent", "approved_plan_id"):   # another household was picked: clear old results
             st.session_state.pop(k, None)
+    tab_agent, tab_dash = st.tabs(["🤖 Agent", "📊 Dashboard"])
+    with tab_dash:
+        show_dashboard(conn, hid, as_of)
+    with tab_agent:
+        agent_view(conn)
+
+
+def agent_view(conn):
     result = st.session_state.get("result")
     agent = st.session_state.get("agent")
     if not result:

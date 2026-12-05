@@ -78,6 +78,11 @@ TOOLS: list[dict] = [
      "description": "Forecast end-of-cycle kWh (with range) from the cycle usage and, if fetched, the weather. "
                     "planned_ev_kwh: extra EV charging the household told you about.",
      "input_schema": _obj({"household_id": HID, "planned_ev_kwh": {"type": "number"}}, ["household_id"])},
+    {"name": "get_ev_share",
+     "description": "For a household with an electric car charged on the house meter: ESTIMATED kWh and JD the "
+                    "car adds to this cycle's forecast bill (incremental method, from the charging profile), "
+                    "and what a dedicated EV meter off-peak would cost. Call after forecast_end_of_cycle.",
+     "input_schema": _obj({"household_id": HID}, ["household_id"])},
     {"name": "price_kwh",
      "description": "Bill in JD for a kWh total on the subsidized tariff, its bracket, and the extra JD caused by going over 600.",
      "input_schema": _obj({"kwh": {"type": "number"}}, ["kwh"])},
@@ -230,6 +235,14 @@ def t_forecast(ctx, household_id, planned_ev_kwh=0.0):
              already_over_600=u["kwh_so_far"] > 600)
     ctx.forecast[household_id] = f
     return f
+
+
+def t_ev_share(ctx, household_id):
+    if (miss := _need(ctx, ctx.forecast, household_id, "forecast_end_of_cycle")):
+        return miss
+    from core.ev_share import for_household
+    return for_household(db.get_household(ctx.conn, household_id), ctx.forecast[household_id],
+                         month=ctx.as_of.month)
 
 
 def t_price(ctx, kwh):
@@ -392,7 +405,7 @@ HANDLERS = {
     "get_household": t_get_household, "record_reading": t_record_reading,
     "read_meter_photo": t_read_meter_photo,
     "get_cycle_usage": t_get_cycle_usage, "get_weather": t_get_weather,
-    "forecast_end_of_cycle": t_forecast, "price_kwh": t_price, "find_plan_options": t_options,
+    "forecast_end_of_cycle": t_forecast, "price_kwh": t_price, "get_ev_share": t_ev_share, "find_plan_options": t_options,
     "propose_plan": t_propose, "send_reminder": t_send_reminder,
     "schedule_device": t_schedule_device, "log_plan": t_log_plan,
 }

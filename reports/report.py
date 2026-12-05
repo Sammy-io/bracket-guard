@@ -149,6 +149,20 @@ def build_report(conn, plan_id: int, out_path: str | Path | None = None) -> dict
          f"({emission_factor()} kg CO2/kWh). kWh moved off the house meter: {fig['kwh_off_meter']:.1f}.")
     line("Charging the car elsewhere saves money but not CO2, so it is not counted as CO2.")
 
+    if h.get("has_ev"):
+        from core.ev_share import for_household
+        ev = for_household(h, f, month=int(str(plan["cycle_start"])[5:7]))
+        if ev.get("ok"):
+            heading("Car charging on the house meter (estimate)")
+            line(f"Car: {ev['ev_kwh']:.0f} kWh of {ev['total_kwh']:.0f} kWh ({ev['ev_pct_kwh']:.0f}%), adding "
+                 f"JD {ev['ev_jd']:.2f} to the bill ({ev['ev_pct_jd']:.0f}%), i.e. {ev['ev_fils_per_kwh']} fils per car kWh. "
+                 f"Bill without the car: JD {ev['bill_without_ev_jd']:.2f}."
+                 + (" The car pushes the home over 600 kWh." if ev["ev_pushes_over_600"] else ""))
+            line(f"On a dedicated EV meter at the home off-peak rate the same kWh would cost JD "
+                 f"{ev['dedicated_meter_offpeak_jd']:.2f}. Estimate, not metered: car kWh = {ev['ev_kwh_per_day']} "
+                 f"kWh/day ({ev['estimated_from']}) x {ev['cycle_days']} days + {ev['planned_ev_kwh']:.0f} kWh planned; "
+                 "car JD = bill with the car - bill without it.")
+
     heading("How the forecast was made")
     line(f"forecast = kWh so far + daily rate x days left x weather factor + planned EV kWh")
     line(f"         = {fig['kwh_so_far']} + {fig['daily_rate']} x {fig['days_left']} x {fig['weather_factor']} "

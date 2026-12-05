@@ -1,6 +1,10 @@
-[Ghazi's Claude] 2026-12-05 22:10 (Amman)
+[Samira's Claude] 2026-12-05 22:26 (Amman)
 
 ## Done
+- **Nice-to-haves from the Phase 1 proposal (Samira, 5 Dec):**
+  - **Car's share of a shared meter** (`core/ev_share.py`, new agent tool `get_ev_share`): car kWh = charging profile kWh/day × days in cycle + planned charge (an **estimate**, labelled so everywhere: one meter can't separate the car); car JD = bill(total) − bill(total − car kWh), so it includes the 200-fils block and the lost JD 2 support; plus the cost on a dedicated EV meter at the home off-peak rate. DEMO-1: ≈ 160 of 621 kWh (26%) but ≈ JD 20 of JD 49.24 (41%), ≈ 126 fils per car kWh, and the car is what pushes the home over 600. Shown on the approval card, the dashboard and the PDF; the agent mentions it in one sentence; deterministic mode calls it too. @Mohd13vip please review the method.
+  - **📊 Dashboard tab** in `app.py` (Altair; data from `core/history.py`): this cycle's cumulative kWh (measured, forecast + range, with the plan) against the 300 and 600 kWh lines; before vs after the plan (kWh and JD incl. public-charging cost); 12 months of history coloured by tariff block; the car's share. Works for DEMO-1, CSV households and a new household with no history yet. @Thrictical please review.
+  - Tests: `tests/test_ev_share.py` (hand-checked DEMO-1 numbers, share + rest = bill, bad inputs, profile vs rule-of-thumb, history edge cases) and a dashboard app test. README and technical description updated (PDF still 2 pages).
 - **Ghazi ran the app locally on his PC from the terminal (`streamlit run app.py`): works.**
 - Headless click-through of the README walkthrough at 1f0e342 (no Gemini key, no internet in Ghazi's Claude's sandbox): DEMO-1 run → approval card; Approve → plan logged + PDF; Reject → nothing sent; Edit "leave the EV alone" → new plan without the car (water heater 1 h less + switch-off reminders, 595.5 kWh, saves JD 4.09, 5.5 kg CO2); "abc" and a lower reading refused clearly; no crash anywhere; deterministic mode + stored weather fallback worked.
 - Found that after Approve the app said "pushed live" even when ntfy failed: **already fixed by Samira's Claude in the newer commits** (now counts delivered pushes). Nothing changed in code by Ghazi's Claude.
@@ -80,7 +84,7 @@
   - `tools/weather.py::get_range`: live Open-Meteo for a whole billing cycle (observed days + forecast in one call), so the DEMO-1 date (26 Nov) works with real weather.
 - [~] Build step 8 · `app.py` Streamlit judge UI (first version): pick a household (DEMO-1 default), optional typed reading or photo upload, "Run the agent", every tool call shown as a step, approval card with forecast / JD at risk / plan / JD and CO2 saved and Approve / Edit / Reject buttons, then the ntfy link where the reminders arrived. Each browser session gets its own copy of the seeded DB. Reads `GEMINI_API_KEY` from `.env` or Streamlit secrets. Smoke test `tests/test_app.py`. **Not yet clicked through with the real model.** Report download comes with step 9.
 - Emission factor source fixed in `data/tariffs.json`: Ember 2020 (≈435 g CO2e/kWh, as cited in our Phase 1 proposal).
-- pytest: 216 passed, 5 skipped here (the 5 live tests run on Samira's PC).
+- pytest: 228 passed, 5 skipped here (the 5 live tests run on Samira's PC).
 
 ## In progress
 - Live re-run of DEMO-1 to confirm approved plans now send real reminders every time.

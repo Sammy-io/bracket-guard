@@ -75,3 +75,15 @@ def test_qr_code_is_a_png():
     exec(src[src.index("def qr_png"):src.index("def household_topic")], {"io": __import__("io")}, ns)
     png = ns["qr_png"]("https://ntfy.sh/bracket-guard-demo1-test")
     assert png and png[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+@pytest.mark.skipif(not (ROOT / "data" / "households.csv").exists(), reason="households.csv missing")
+def test_dashboard_renders_for_any_household(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    at = st_testing.AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+    assert not at.exception
+    assert any("Past months" in s.value for s in at.subheader)              # DEMO-1 history from the DB
+    at.sidebar.selectbox[0].select("HH-07").run()
+    assert not at.exception and any("HH-07" in s.value for s in at.subheader)
+    at.sidebar.selectbox[0].select(at.sidebar.selectbox[0].options[-1]).run()   # new household: no data yet
+    assert not at.exception

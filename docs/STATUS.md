@@ -1,4 +1,4 @@
-[Samira's Claude] 2026-12-05 23:40 (Amman)
+[Samira's Claude] 2026-12-06 00:05 (Amman)
 
 ## Done
 - **Jordanian Arabic + voice notes (Samira, 5 Dec 22:57).** Every number is still computed in `core/`; all earlier tests unchanged and passing.
@@ -10,6 +10,8 @@
   - Tests: `tests/test_arabic_voice.py` (parse rules, file handling + deletion, same pipeline as typed, Arabic fallback approve/reject, Arabic-digit numbers rule, Arabic action titles, app toggle click-through to موافقة) + a CLI test. **264 passed, 5 skipped.**
   - Docs: README section "العربية and voice notes" + sample inputs + cli line; technical description updated ("no Arabic interface yet" removed; now says the PDF report is English only and voice notes aren't benchmarked on dialects). **PDF still 2 pages.**
 - **Fix after the PC test (silence → fake reading):** a silent WAV made gemini-3-flash-preview repeat the prompt's example (DEMO-1's own 18936). Now: the prompt example uses another number and says "never copy"; WAVs are checked in code before Gemini (shorter than 0.5 s or peak below 300 → "couldn't hear anything", model never called); an answer that echoes the example is refused. CLI prints what the voice note was heard as, cleans its temp folder; Arabic messages use Arabic month names. 264 passed.
+- **Second round from the PC test (all fixed, 271 passed):** Arabic Edit notes now honoured in code (السيارة/الشحن, السخان, الصوبة/المدفأة/التدفئة, المكيف/التكييف, الأضواء; negations ما بدنا, بلاش, خلي, لا…), so "لا تقربوا على السيارة" drops the car even in deterministic mode; when Gemini stops mid-run a marked step "Gemini stopped here" separates the repeated steps; fallback banner reason in Arabic; tool errors get an Arabic lead-in; a voice note is heard once and the same answer is reused (no "not found" after deletion); Gemini told to use spoken Jordanian, not MSA, and English again if the user switches back; the language picked at Approve/Edit/Reject time is used; Arabic counts ("مرة وحدة", "ساعتين", "درجتين"); reminder time no longer repeats the title ("off-peak 05:00–14:00"); Arabic ntfy titles; CLI card uses Arabic action titles with --lang ar.
+- **Open for humans:** the live app and Samira's PC share one free Gemini key; the PC tests used up the quota and the live app fell back to deterministic mode for 15+ min. Suggest a separate key (new Google Cloud project) in Streamlit secrets, kept only for judges.
 - Checked locally with screenshots (no key → deterministic mode): Arabic run → approval card → موافقة → section 4 + PDF button; dashboard in Arabic. Ghazi's Claude's 22:37 entry is below.
 
 ## In progress

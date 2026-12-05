@@ -34,6 +34,10 @@ class Fallback:
         self.step = record_step          # callable(name, args) -> output, records the step
         self.lang = lang
 
+    def _err(self, msg: str) -> str:
+        """Tool errors are written in English; in Arabic mode say so in Arabic first."""
+        return f"{t('fb_problem', 'ar')} {msg}" if self.lang == "ar" else msg
+
     def _call(self, name, **args):
         return self.step(name, args)
 
@@ -42,32 +46,32 @@ class Fallback:
         L = self.lang = lang or self.lang
         h = self._call("get_household", household_id=household_id)
         if not h.get("ok"):
-            return {"status": "done", "message": h["error"]}
+            return {"status": "done", "message": self._err(h["error"])}
         if audio_path and not reading_kwh:
             v = self._call("read_voice_note", household_id=household_id, audio_path=audio_path)
             if not v.get("ok"):
-                return {"status": "done", "message": (v.get("error") or t("voice_failed", L))
+                return {"status": "done", "message": self._err(v.get("error") or t("voice_failed", L))
                         + t("fb_type_reading", L)}
             reading_kwh = v.get("reading_kwh")
             note = " ".join(x for x in (note, v.get("note")) if x) or None
         if photo_path and not reading_kwh:
             r = self._call("read_meter_photo", household_id=household_id, photo_path=photo_path)
             if not r.get("ok") or r.get("reading_kwh") is None:
-                return {"status": "done", "message": (r.get("error") or "I couldn't read the photo.")
+                return {"status": "done", "message": self._err(r.get("error") or "I couldn't read the photo.")
                         + t("fb_type_reading", L)}
             reading_kwh = r["reading_kwh"]
         if reading_kwh not in (None, ""):
             r = self._call("record_reading", household_id=household_id, reading_kwh=str(reading_kwh))
             if not r.get("ok"):
-                return {"status": "done", "message": r["error"] + t("fb_old_data", L)}
+                return {"status": "done", "message": self._err(r["error"]) + t("fb_old_data", L)}
         u = self._call("get_cycle_usage", household_id=household_id)
         if not u.get("ok"):
-            return {"status": "done", "message": u["error"]}
+            return {"status": "done", "message": self._err(u["error"])}
         w = self._call("get_weather", household_id=household_id)
         f = self._call("forecast_end_of_cycle", household_id=household_id,
                        planned_ev_kwh=planned_ev_from_note(note))
         if not f.get("ok"):
-            return {"status": "done", "message": f["error"]}
+            return {"status": "done", "message": self._err(f["error"])}
         if h.get("has_ev"):
             self._call("get_ev_share", household_id=household_id)
         weather_note = "" if w.get("ok") else t("fb_no_weather", L)
@@ -80,7 +84,7 @@ class Fallback:
         L = self.lang
         o = self._call("find_plan_options", household_id=household_id, **({"avoid": avoid} if avoid else {}))
         if not o.get("ok"):
-            return {"status": "done", "message": o["error"]}
+            return {"status": "done", "message": self._err(o["error"])}
         if not o["plans"]:
             if L == "ar":
                 msg = t("fb_under", L) if o["under_limit"] else t("fb_no_change", L)
@@ -96,7 +100,7 @@ class Fallback:
                 co2=p["co2_kg_saved"])
         r = self._call("propose_plan", household_id=household_id, plan_rank=p["rank"], message=msg)
         if not r.get("ok"):
-            return {"status": "done", "message": r["error"]}
+            return {"status": "done", "message": self._err(r["error"])}
         return {"status": "proposed"}
 
     def resume(self, plan: dict, decision: str, note: str | None = None) -> dict:

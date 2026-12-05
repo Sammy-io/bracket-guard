@@ -25,7 +25,8 @@ AR = {
     'fb_old_data': ' ما خططنا إشي على البيانات القديمة.',
     'fb_no_change': 'ما لقيت تغيير بيساعد بدون ما نلمس الأشياء اللي محميّة عندكم.',
     'fb_under': 'وضعك منيح وبتضل تحت 600 kWh.',
-    'when_ev': 'قبل الساعة 2 الظهر',
+    'fb_problem': 'ما قدرت أكمل:',
+    'when_ev': 'خارج الذروة 05:00–14:00',
     'when_daily': 'كل يوم الساعة 7 المسا',
 }
 
@@ -44,7 +45,7 @@ EN = {
     'fb_old_data': ' Nothing was planned with the old data.',
     'fb_no_change': 'I found no change that helps without touching what you protect.',
     'fb_under': "You're on track to stay under 600 kWh.",
-    'when_ev': 'before 2 pm',
+    'when_ev': 'off-peak 05:00–14:00',
     'when_daily': 'daily at 19:00',
 }
 
@@ -65,13 +66,16 @@ def action_title(action: dict, lang: str = "en") -> str:
         return action.get("title", "")
     kind, n = action.get("kind"), action.get("level")
     if kind == "ev_public":
-        return f"اشحن السيارة {n} مرة بمحطة عامة قبل الساعة 2 الظهر بدل البيت"
+        times = "مرة وحدة" if n == 1 else ("مرتين" if n == 2 else f"{n} مرات")
+        return f"اشحن السيارة {times} بمحطة عامة قبل الساعة 2 الظهر بدل البيت"
     if kind == "water_heater":
-        return f"شغّل سخان الماء {n} ساعة أقل كل يوم"
+        hours = "ساعة وحدة" if n == 1 else ("ساعتين" if n == 2 else f"{n} ساعات")
+        return f"شغّل سخان الماء أقل بـ{hours} كل يوم"
+    deg = "درجة وحدة" if n == 1 else ("درجتين" if n == 2 else f"{n} درجات")
     if kind == "heating_setpoint":
-        return f"نزّل حرارة الصوبة/المدفأة {n} درجة"
+        return f"نزّل حرارة الصوبة/المدفأة {deg}"
     if kind == "cooling_setpoint":
-        return f"ارفع حرارة المكيف {n} درجة"
+        return f"ارفع حرارة المكيف {deg}"
     if kind == "standby":
         return "تذكير تطفي الأضواء والأجهزة اللي على وضع الاستعداد"
     return action.get("title", "")

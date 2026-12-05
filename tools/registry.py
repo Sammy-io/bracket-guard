@@ -39,7 +39,9 @@ class ToolContext:
     options: dict = field(default_factory=dict)      # household_id -> build_options result
     awaiting_plan_id: int | None = None              # set by propose_plan: loop must stop
     photos: set = field(default_factory=set)
-    voice_notes: set = field(default_factory=set)      # audio paths the household actually sent         # photo paths the household actually sent
+    voice_notes: set = field(default_factory=set)      # audio paths the household actually sent
+    voice_results: dict = field(default_factory=dict)  # audio path -> what was heard (the file is gone after)
+    lang: str = "en"                                   # language of messages to the household
     vision_client: Any = None
     avoid: dict = field(default_factory=dict)          # household -> kinds the household said not to touch (Edit)
     reading_error: dict = field(default_factory=dict)  # household -> why its new reading was not stored
@@ -170,7 +172,10 @@ def t_record_reading(ctx, household_id, reading_kwh, read_on=None):
 def t_read_voice_note(ctx, household_id, audio_path):
     if audio_path not in ctx.voice_notes:
         return {"ok": False, "error": "Unknown voice note. Use the audio path given in the household's message."}
+    if audio_path in ctx.voice_results:   # the recording is deleted after one listen: same answer again
+        return ctx.voice_results[audio_path]
     res = voice_reader.read_voice(audio_path, client=ctx.vision_client)
+    ctx.voice_results[audio_path] = res
     if not res.get("ok"):          # the household meant to give us something: don't plan from old data
         ctx.reading_error[household_id] = res.get("error", "the voice note could not be understood")
         res["next"] = "Do not forecast with old data. Ask them to record again or type it, then stop."
@@ -397,7 +402,8 @@ def t_send_reminder(ctx, approved_plan_id, text, when=None):
         return {"ok": False, "error": f"Reminder has numbers that no tool returned: {', '.join(bad)}. "
                 "Copy figures exactly from the tool results or leave them out."}
     body = f"{text} ({when})" if when else text
-    sent = ctx.notifier(_household_topic(ctx, plan["household_id"]), body, title="Bracket Guard reminder")
+    sent = ctx.notifier(_household_topic(ctx, plan["household_id"]), body,
+                        title="تذكير من Bracket Guard" if ctx.lang == "ar" else "Bracket Guard reminder")
     db.log_action(ctx.conn, plan["id"], "send_reminder", {"text": text, "when": when, "delivery": sent},
                   status="done" if sent.get("ok") else "failed")
     return sent
@@ -406,7 +412,9 @@ def t_send_reminder(ctx, approved_plan_id, text, when=None):
 def t_schedule_device(ctx, approved_plan_id, device, schedule):
     plan = _gate(ctx, approved_plan_id)
     sent = ctx.notifier(_household_topic(ctx, plan["household_id"]),
-                        f"New schedule for the {device}: {schedule}", title="Bracket Guard schedule")
+                        f"جدول جديد ({device}): {schedule}" if ctx.lang == "ar" else
+                        f"New schedule for the {device}: {schedule}",
+                        title="جدول من Bracket Guard" if ctx.lang == "ar" else "Bracket Guard schedule")
     a = db.log_action(ctx.conn, plan["id"], "schedule_device",
                       {"device": device, "schedule": schedule, "delivery": sent})
     return {"ok": True, "action_id": a["action_id"], "notified": sent.get("ok", False),

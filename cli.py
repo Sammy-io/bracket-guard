@@ -27,6 +27,7 @@ except ImportError:
 
 from agent.loop import Agent
 from core import db
+from core.i18n import action_title
 
 
 def show_step(step: dict) -> None:
@@ -40,6 +41,8 @@ def show_step(step: dict) -> None:
         print(f"     forecast {out['forecast_kwh']:.0f} kWh (range {out['low']:.0f}-{out['high']:.0f}), "
               f"bill JD {out['bill_jd']:.2f}, extra over 600: JD {out['extra_jd_over_600']:.2f}, "
               f"weather factor {out['weather_factor']}{'' if out['weather_used'] else ' (no weather)'}")
+    elif step["tool"] == "switch_to_fallback":
+        print(f"     Gemini stopped ({out.get('reason')}); deterministic mode runs the same tools from the start")
     elif step["tool"] == "read_voice_note":
         print(f"     heard: {out.get('transcript', '')!r} -> reading {out.get('reading_kwh')}, note {out.get('note')!r}")
     elif step["tool"] == "read_meter_photo":
@@ -48,7 +51,7 @@ def show_step(step: dict) -> None:
         print(f"     delivered: {out['url']}")
 
 
-def show_plan(result: dict) -> None:
+def show_plan(result: dict, lang: str = "en") -> None:
     plan = result["plan"]["options"][0]
     f = result["plan"]["forecast"]
     print("\n" + "=" * 64)
@@ -56,7 +59,7 @@ def show_plan(result: dict) -> None:
     print(f"Forecast {f['forecast_kwh']:.0f} kWh by {f.get('cycle_end')} → JD {f['bill_jd']:.2f} "
           f"(JD {f['extra_jd_over_600']:.2f} more than staying at 600)")
     for a in plan["actions"]:
-        print(f"  • {a['title']}")
+        print(f"  • {action_title(a, lang)}")
     print(f"After the plan: {plan['kwh_after']:.0f} kWh, JD {plan['bill_after_jd']:.2f}, "
           f"saves JD {plan['saved_jd']:.2f}, CO2 saved {plan['co2_kg_saved']:.1f} kg")
     if not plan["reaches_limit"]:
@@ -146,7 +149,7 @@ def main(argv=None) -> int:
                        audio_path=audio, lang=args.lang)
 
     while result["status"] == "awaiting_approval":
-        show_plan(result)
+        show_plan(result, args.lang)
         decision, note = ask_decision()
         db.decide_plan(conn, result["plan_id"], decision, decided_by="head of household (terminal)", note=note)
         result = agent.resume(result["plan_id"], decision, note)

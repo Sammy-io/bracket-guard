@@ -64,7 +64,17 @@ def appliance_breakdown(profile: dict | None, daily_rate: float, month: int, has
 
 
 NEGATIONS = ("don't", "dont", "do not", "not ", "no ", "never", "leave", "keep", "without", "avoid", "except",
-             "لا", "بدون")
+             "لا", "بدون", "ما بد", "بلاش", "خلي", "خلّي", "اترك", "سيب", "ممنوع", "بلا")
+
+# Arabic words (matched as substrings, since Arabic attaches ال / بال / عال to the word)
+PROTECT_ALIASES_AR = {
+    "سيار": "ev_public", "شحن": "ev_public", "الشاحن": "ev_public",
+    "سخان": "water_heater", "الحمام": "water_heater", "الكيزر": "water_heater",
+    "صوب": "heating_setpoint", "مدفأ": "heating_setpoint", "مدفا": "heating_setpoint",
+    "دفاي": "heating_setpoint", "تدفئ": "heating_setpoint", "دفايات": "heating_setpoint",
+    "مكيف": "cooling_setpoint", "مكيّف": "cooling_setpoint", "تكييف": "cooling_setpoint", "تبريد": "cooling_setpoint",
+    "الاستعداد": "standby", "الأضواء": "standby", "الاضواء": "standby", "الإنارة": "standby",
+}
 
 
 def kinds_to_avoid(note: str | None) -> list[str]:
@@ -83,6 +93,9 @@ def kinds_to_avoid(note: str | None) -> list[str]:
             text = re.sub(pattern, " ", text)
             if PROTECT_ALIASES[alias] not in found:
                 found.append(PROTECT_ALIASES[alias])
+    for alias, kind in PROTECT_ALIASES_AR.items():
+        if alias in text and kind not in found:
+            found.append(kind)
     return found
 
 

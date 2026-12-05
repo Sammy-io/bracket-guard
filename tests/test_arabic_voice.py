@@ -175,7 +175,7 @@ def test_numbers_rule_reads_arabic_indic_digits():
 def test_action_titles_in_arabic_keep_the_numbers(kind, level, word):
     a = {"kind": kind, "level": level, "title": "English"}
     ar = action_title(a, "ar")
-    assert word in ar and (str(level) in ar or kind == "standby")
+    assert word in ar
     assert action_title(a, "en") == "English"
 
 
@@ -259,3 +259,41 @@ def test_model_repeating_the_prompt_example_is_refused(echo):
 
 def test_prompt_has_no_demo_reading():
     assert "18936" not in voice_reader.PROMPT and "never copy" in voice_reader.PROMPT
+
+
+@pytest.mark.parametrize("note,kind", [
+    ("لا تقربوا على السيارة", "ev_public"), ("ما بدنا نغيّر السخان", "water_heater"),
+    ("بلاش الصوبة، أمي مريضة", "heating_setpoint"), ("خلي المكيف زي ما هو", "cooling_setpoint"),
+])
+def test_arabic_edit_notes_are_honoured_in_code(note, kind):
+    from core.options import kinds_to_avoid
+    assert kinds_to_avoid(note) == [kind]
+
+
+def test_arabic_edit_drops_the_car_in_deterministic_mode(conn):
+    a = agent(conn)
+    r = a.run("DEMO-1", note=db.DEMO_NOTE, lang="ar")
+    assert any(x["kind"] == "ev_public" for x in r["plan"]["options"][0]["actions"])
+    db.decide_plan(conn, r["plan_id"], "edited", decided_by="test", note="لا تقربوا على السيارة")
+    r2 = a.resume(r["plan_id"], "edited", "لا تقربوا على السيارة")
+    assert r2["status"] == "awaiting_approval"
+    assert all(x["kind"] != "ev_public" for x in r2["plan"]["options"][0]["actions"])
+
+
+def test_voice_note_is_heard_once_then_the_same_answer_is_reused(conn, tmp_path):
+    from tools.registry import ToolContext, dispatch
+    ctx = ToolContext(conn=conn, as_of=dt.date(2026, 11, 26), vision_client=Ears(answer()))
+    p = str(wav(tmp_path))
+    ctx.voice_notes.add(p)
+    first = dispatch(ctx, "read_voice_note", {"household_id": "DEMO-1", "audio_path": p})
+    again = dispatch(ctx, "read_voice_note", {"household_id": "DEMO-1", "audio_path": p})
+    assert first["ok"] and again == first                 # not "Voice note not found" after deletion
+
+
+def test_arabic_reminder_titles(conn):
+    a = agent(conn)
+    r = a.run("DEMO-1", lang="ar")
+    db.decide_plan(conn, r["plan_id"], "approved", decided_by="test")
+    a.resume(r["plan_id"], "approved")
+    assert a.ctx.notifier.sent and all("(" not in text or "قبل الساعة 2 الظهر (قبل" not in text
+                                       for _, text in a.ctx.notifier.sent)

@@ -127,6 +127,7 @@ TOOL_LABELS = {
     "read_meter_photo": "Read the meter photo (Gemini vision)", "get_cycle_usage": "kWh used so far this cycle",
     "get_weather": "Live weather for Amman (Open-Meteo)", "forecast_end_of_cycle": "Forecast the end of the cycle",
     "read_voice_note": "Understand the voice note (Gemini audio)",
+    "switch_to_fallback": "Gemini stopped here: deterministic mode runs the same tools again from the start",
     "price_kwh": "Price on the subsidized tariff", "get_ev_share": "Car's share of the meter (estimate)", "find_plan_options": "Find plans to stay under 600 kWh",
     "propose_plan": "Ask the head of household", "send_reminder": "Send a reminder (ntfy.sh push)",
     "schedule_device": "Record a device schedule", "log_plan": "Log the approved plan",
@@ -135,13 +136,30 @@ TOOL_LABELS = {
 
 TOOL_LABELS_AR = {
     "get_household": "قراءة بيانات البيت", "record_reading": "حفظ قراءة العداد",
-    "read_meter_photo": "قراءة صورة العداد (Gemini)", "read_voice_note": "فهم الرسالة الصوتية (Gemini)",
+    "read_meter_photo": "قراءة صورة العداد (Gemini)",
+    "switch_to_fallback": "Gemini وقف هون: الوضع الثابت بيعيد نفس الأدوات من البداية", "read_voice_note": "فهم الرسالة الصوتية (Gemini)",
     "get_cycle_usage": "الاستهلاك لحد هلّق بهالدورة", "get_weather": "الطقس المباشر في عمّان (Open-Meteo)",
     "forecast_end_of_cycle": "توقع آخر الدورة", "price_kwh": "السعر على التعرفة المدعومة",
     "get_ev_share": "حصة السيارة من العداد (تقدير)", "find_plan_options": "خطط عشان تضل تحت 600 kWh",
     "propose_plan": "سؤال رب الأسرة", "send_reminder": "إرسال تذكير (ntfy.sh)",
     "schedule_device": "تسجيل جدول جهاز", "log_plan": "تسجيل الخطة الموافق عليها",
 }
+
+
+def reason_text(reason: str) -> str:
+    """Why Gemini is unavailable, in the chosen language (the English reason comes from agent/llm.py)."""
+    if lang() != "ar":
+        return reason
+    r = (reason or "").lower()
+    if "no gemini_api_key" in r:
+        return "ما في مفتاح GEMINI_API_KEY"
+    if "quota" in r:
+        return "خلصت حصة Gemini المجانية مؤقتاً، جرّب بعد دقيقة"
+    if "busy" in r:
+        return "Gemini مشغول هلّق"
+    if "refused" in r:
+        return "مفتاح Gemini مرفوض"
+    return "ما قدرنا نوصل لـ Gemini"
 
 
 def tool_label(tool: str) -> str:
@@ -635,7 +653,7 @@ def agent_view(conn):
     if result.get("fallback"):
         st.warning(tr(f"Gemini is not available right now ({result['fallback']}). Bracket Guard finished in "
                       "**deterministic mode**: same tools, same numbers, same approval gate, template messages.",
-                      f"Gemini مش متاح هلّق ({result['fallback']}). Bracket Guard كمّل **بالوضع الثابت**: "
+                      f"Gemini مش متاح هلّق ({reason_text(result['fallback'])}). Bracket Guard كمّل **بالوضع الثابت**: "
                       "نفس الأدوات، نفس الأرقام، نفس بوابة الموافقة، ورسائل جاهزة."))
     st.subheader(tr("3 · What the agent did", "3 · شو عمل الوكيل"))
     show_steps(result.get("steps", []))
@@ -666,6 +684,7 @@ def agent_view(conn):
             if decision == "approved":
                 st.session_state.approved_plan_id = result["plan_id"]
             st.session_state.last_decision = decision
+            agent.lang = agent.ctx.lang = lang()          # the language picked now, not at the first run
             with st.spinner(tr("Carrying out your decision…", "عم ننفّذ قرارك…")):
                 st.session_state.result = agent.resume(result["plan_id"], decision, edit_note or None)
             st.rerun()

@@ -84,9 +84,10 @@ class Agent:
         if note:
             text += f"Household note: {note} "
         if lang == "ar":
-            text += ("Write every message to the household, and every reminder text, in natural Jordanian Arabic "
+            text += ("Write every message to the household, and every reminder text, in spoken Jordanian Arabic "
+                     "(عامية أردنية, e.g. بدك، هلّق، منيح، شو), not formal MSA, "
                      "(Western digits 0-9 for all numbers; month and day names in Arabic, e.g. 28 تشرين الثاني).")
-        self.lang = lang
+        self.lang = self.ctx.lang = lang
         self._request, self._decision = (household_id, reading_kwh, note, photo_path, audio_path, lang), None
         if self.fallback_reason:
             return self._fall_back(self.fallback_reason)
@@ -120,8 +121,11 @@ class Agent:
                    "then propose a new plan.")
         else:
             msg = f"The head of household REJECTED plan {plan_id}. Do not send anything. Confirm briefly."
-        if getattr(self, "lang", "en") == "ar":
-            msg += " Reply to the household in natural Jordanian Arabic."
+        self.ctx.lang = getattr(self, "lang", "en")
+        if self.ctx.lang == "ar":
+            msg += " Reply to the household in spoken Jordanian Arabic (عامية أردنية), not formal MSA."
+        else:
+            msg += " Reply to the household in English."
         if self.fallback_reason:
             return self._fall_back(self.fallback_reason)
         self._user(msg)
@@ -139,6 +143,10 @@ class Agent:
     def _fall_back(self, reason: str) -> dict:
         """Gemini unreachable: finish this phase with the deterministic agent (same tools, same gate)."""
         from agent.fallback import Fallback
+        if self.steps and self.fallback_reason is None:   # Gemini stopped mid-run: mark where the switch is
+            step = {"tool": "switch_to_fallback", "input": {}, "output": {"ok": True, "reason": reason}}
+            self.steps.append(step)
+            self.on_step(step)
         self.fallback_reason = reason
         self._pending_parts = []
         fb = Fallback(self.ctx, self._record, getattr(self, "lang", "en"))

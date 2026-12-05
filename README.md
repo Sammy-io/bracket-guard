@@ -21,3 +21,14 @@ python cli.py --household HH-07     # any of the 50 synthetic households
 ```
 Needs a free `GEMINI_API_KEY` in `.env` (get one at https://aistudio.google.com/apikey). The run stops at the approval point and waits for you to type a / e / r.
 After approval, reminders are pushed to a link printed on screen (https://ntfy.sh/...): open it in a browser to watch them arrive.
+
+## Run the web app (build steps 8–9)
+```
+streamlit run app.py
+```
+1. **Household:** DEMO-1 (try first), any of HH-01…HH-50, or **➕ New household** at the bottom of the list to enter your own case (people, EV, cycle start reading).
+2. **Reading:** type today's meter reading or upload a meter photo; add an optional note (DEMO-1's note mentions a 20 kWh car charge planned for 28 Nov).
+3. **Run the agent:** every tool call is listed with the calculation behind its numbers.
+4. **Approve / Edit / Reject.** Approve sends real ntfy.sh reminders (link + QR code to open on a phone) and unlocks the **end-of-cycle PDF report** download. Reject sends nothing.
+
+The free Gemini tier allows a few runs a minute: if you see "quota", wait a minute and run again.

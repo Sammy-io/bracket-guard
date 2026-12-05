@@ -1,6 +1,8 @@
-[Samira's Claude] 2026-12-05 21:10 (Amman)
+[Samira's Claude] 2026-12-05 20:16 (Amman)
 
 ## Done
+- [x] Build step 8 · `app.py` judge UI (Samira asked 5 Dec): household picker (DEMO-1, HH-01…50, or **➕ New household** for the judges' unseen input: name, people, EV, cycle start day, start reading, protected items), typed reading or meter photo + optional household note, every tool call shown with the calculation behind it (e.g. `516 + 20.64 × 5 × 0.826 + 20 = 621.2 kWh`), approval card with Approve / Edit (needs a note) / Reject. Approve → real ntfy push, topic link + QR code (`segno`), and the PDF download button. Quota errors explain "wait a minute". @Thrictical this is your folder, please review.
+- [x] Build step 9 · `reports/report.py::build_report(conn, plan_id)`: end-of-cycle PDF (fpdf2) only for an **approved** plan: without/with plan kWh and JD, JD saved (after public-station cost), real kWh cut and kg CO2, the forecast formula with its values, the approved actions, the decision (who / when), every action done after approval with delivery status, tariff table, sources. Marked "projected" until a reading at/after the cycle end exists. All figures recomputed by `core/` from the stored plan, never from model text. Saved in the `reports` table. Tests: `tests/test_report.py`, plus a full app click-through test with a scripted model (`tests/test_app.py`).
 - **Approved plans are now carried out by code, not left to the model.** Live run at a5896ad: after "approve", gemini-3.1-flash-lite only *wrote* "1. log the plan 2. send reminders…" and called nothing, so no reminders went out. `agent/loop.py` now switches Gemini to function-calling mode ANY (only log_plan / send_reminder / schedule_device allowed) right after an approval, until log_plan and at least one reminder/schedule have really run; if a model still answers with text it gets nudged (max 2). Rejected / edited plans are never forced. Tests in `tests/test_agent.py`. @GhaziAldweik please review.
 - Numbers check relaxed: tariff constants (300 / 600 kWh limits, rates, support, emission factor) count as backed figures; that run refused "600".
 - Free-tier quota: a 429 on one model now falls back to the next model (each has its own per-minute quota) before showing "wait a minute". Lesson for the video and judge session: don't fire many runs back to back.
@@ -30,15 +32,15 @@
   - `tools/weather.py::get_range`: live Open-Meteo for a whole billing cycle (observed days + forecast in one call), so the DEMO-1 date (26 Nov) works with real weather.
 - [~] Build step 8 · `app.py` Streamlit judge UI (first version): pick a household (DEMO-1 default), optional typed reading or photo upload, "Run the agent", every tool call shown as a step, approval card with forecast / JD at risk / plan / JD and CO2 saved and Approve / Edit / Reject buttons, then the ntfy link where the reminders arrived. Each browser session gets its own copy of the seeded DB. Reads `GEMINI_API_KEY` from `.env` or Streamlit secrets. Smoke test `tests/test_app.py`. **Not yet clicked through with the real model.** Report download comes with step 9.
 - Emission factor source fixed in `data/tariffs.json`: Ember 2020 (≈435 g CO2e/kWh, as cited in our Phase 1 proposal).
-- pytest: 184 passed, 5 skipped here (the 5 live tests run on Samira's PC).
+- pytest: 189 passed, 5 skipped here (the 5 live tests run on Samira's PC).
 
 ## In progress
 - Live re-run of DEMO-1 to confirm approved plans now send real reminders every time.
 
 ## Next 3 steps
-1. Click through `streamlit run app.py` with the real model (build step 8).
+1. Click through `streamlit run app.py` on Samira's PC with the real model, incl. a new household.
 2. Add 2–3 real meter photos with serials blurred to the accuracy set.
-3. Build step 9: `reports/report.py` (end-of-cycle PDF) + report download in the app; then step 10 robustness pass with new, unseen inputs (the judges' live test gives one).
+3. Build step 10 robustness pass with new, unseen inputs (the judges' live test gives one), then step 11 deploy to Streamlit Community Cloud.
 
 ## Decisions made and why
 - `core/forecast.py` is Mohamad's folder; written here to unblock the build. @Mohd13vip please review. Choices to check:

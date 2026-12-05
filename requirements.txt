@@ -3,5 +3,6 @@ requests>=2.31
 python-dotenv>=1.0
 streamlit>=1.40
 fpdf2>=2.7
+segno>=1.6            # QR code for the ntfy link (pure Python)
 pytest>=8.0
 tzdata>=2024.1

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import math
 import os
 import re
 import tempfile
@@ -45,7 +46,7 @@ from core.ev_share import for_household as ev_share_for  # noqa: E402
 from core.history import THRESHOLDS, before_after, cycle_series, usage_by_period  # noqa: E402
 from core.forecast import forecast_cycle  # noqa: E402
 from core.i18n import LANGS, action_title  # noqa: E402
-from core.options import appliance_breakdown  # noqa: E402
+from core.options import WATER_HEATER_KW, WATER_HEATER_MAX_SHARE, appliance_breakdown  # noqa: E402
 from core.simulator import SimulatorError, ev_available_kwh, simulate  # noqa: E402
 from reports.report import build_report  # noqa: E402
 
@@ -89,8 +90,9 @@ RTL_CSS = """
 .stApp input, .stApp textarea { direction: rtl; text-align: right; }
 .stApp ul, .stApp ol { padding-right: 1.4em; padding-left: 0; }
 .stApp blockquote { border-left: none; border-right: 4px solid #ccc; padding-right: 1em; }
-/* numbers in raw tool data and charts stay left-to-right */
-.stApp [data-testid="stJson"], .stApp .vega-embed, .stApp code { direction: ltr; text-align: left; }
+/* numbers in raw tool data, charts and slider tracks stay left-to-right */
+.stApp [data-testid="stJson"], .stApp .vega-embed, .stApp code,
+.stApp [data-testid="stSlider"] [data-baseweb="slider"], .stApp [data-testid="stSliderTickBar"] { direction: ltr; text-align: left; }
 </style>
 """
 
@@ -279,6 +281,16 @@ def explain_ar(tool: str, out: dict) -> str | None:
 
 
 def show_steps(steps):
+    """Each tool call. If Gemini stopped mid-run, its partial steps are folded into one box above the
+    deterministic run, so the same tools don't appear twice in the list."""
+    cut = next((i for i, s in enumerate(steps) if s["tool"] == "switch_to_fallback"), None)
+    if cut is not None:
+        reason = steps[cut]["output"].get("reason", "")
+        with st.expander(tr(f"⏸️ {cut} step(s) before Gemini stopped ({reason}); the same tools ran again below",
+                            f"⏸️ {cut} خطوة قبل ما يوقف Gemini ({reason_text(reason)})؛ نفس الأدوات انعادت تحت")):
+            for s in steps[:cut]:
+                st.markdown(f"- {tool_label(s['tool'])}")
+        steps = steps[cut + 1:]
     for i, s in enumerate(steps, 1):
         out = s["output"] if isinstance(s["output"], dict) else {"ok": True}
         ok = out.get("ok", True)
@@ -515,8 +527,11 @@ def show_simulator(conn, hid, as_of):
                    0, int(ev_max // 5 * 5), 0, step=5, key=k + "ev",
                    help=tr("Off the house meter, but the car still uses it: saves money, not CO2.",
                            "بينزل عن عداد البيت بس السيارة بتستهلكه: بيوفّر مصاري مش CO2."))
+    wh_cap_h = math.ceil(breakdown["water_heater"] * WATER_HEATER_MAX_SHARE / WATER_HEATER_KW / 0.5) * 0.5
     wh = 0.0 if breakdown["water_heater"] <= 0 else c2.slider(tr("Water heater: hours less per day", "سخان الماء: ساعات أقل باليوم"),
-                   0.0, 4.0, 0.0, step=0.5, key=k + "wh")
+                   0.0, max(0.5, wh_cap_h), 0.0, step=0.5, key=k + "wh",
+                   help=tr(f"Up to half of what the heater really uses ({breakdown['water_heater']:.1f} kWh/day).",
+                           f"لحد نص استهلاك السخان الفعلي ({breakdown['water_heater']:.1f} kWh باليوم)."))
     sp = 0 if breakdown["heating"] + breakdown["cooling"] <= 0 else c1.slider(tr("Heater / AC milder by (°C)", "الصوبة / المكيف أخف بـ (°C)"), 0, 4, 0, key=k + "sp",
                    help=tr("Heater lower in winter, AC higher in summer.", "الصوبة أوطى بالشتا، المكيف أعلى بالصيف."))
     wx = c2.slider(tr("Coming weather vs forecast (°C, + = warmer)", "الطقس الجاي مقارنة بالتوقع (°C، + = أدفى)"),
@@ -533,16 +548,17 @@ def show_simulator(conn, hid, as_of):
               (f"{sim['kwh_after'] - sim['baseline_kwh']:+.1f} kWh"
                if sim["kwh_after"] != sim["baseline_kwh"] else None), delta_color="inverse")
     c2.metric(tr("Bill (EMRC brackets)", "الفاتورة (شرائح الهيئة)"), jd(sim["bill_after_jd"]),
-              tr("baseline ", "الأساس ") + jd(sim["bill_baseline_jd"]), delta_color="off")
+              tr("baseline ", "الأساس ") + jd(sim["bill_baseline_jd"]), delta_color="off", delta_arrow="off")
     c3.metric(tr("Saved vs baseline", "التوفير عن الأساس"), jd(sim["saved_jd"]),
-              (tr("after ", "بعد ") + jd(sim["public_charging_jd"]) + tr(" station charging", " شحن بالمحطة"))
-              if sim["public_charging_jd"] else None, delta_color="off")
+              (tr("after station ", "ناقص المحطة ") + jd(sim["public_charging_jd"]))
+              if sim["public_charging_jd"] else None, delta_color="off", delta_arrow="off")
     c4.metric(tr("CO2 avoided", "CO2 أقل"), f"{sim['co2_kg_avoided']:.1f} " + tr("kg", "كغ"))
     if sim["under_limit"]:
+        keep_en = f", and the JD {sim['support_jd']:g} monthly support is kept" if sim["support_jd"] else ""
+        keep_ar = f"، والدعم الشهري {sim['support_jd']:g} دينار بيضل" if sim["support_jd"] else ""
         st.success(tr(f"✅ Stays under 600 kWh ({abs(sim['kwh_to_limit']):.1f} kWh to spare): "
-                      f"no 200-fils kWh, and the JD {sim['support_jd']:.0f} monthly support is kept.",
-                      f"✅ بتضل تحت 600 kWh (باقي {abs(sim['kwh_to_limit']):.1f} kWh): ما في kWh بـ200 فلس، "
-                      f"والدعم الشهري {sim['support_jd']:.0f} دينار بيضل."))
+                      f"no 200-fils kWh{keep_en}.",
+                      f"✅ بتضل تحت 600 kWh (باقي {abs(sim['kwh_to_limit']):.1f} kWh): ما في kWh بـ200 فلس{keep_ar}."))
     else:
         st.error(tr(f"⚠️ Over the 600 kWh cliff by {sim['kwh_to_limit']:.1f} kWh: those kWh cost 200 fils "
                     "and the JD 2 monthly support is lost.",

@@ -40,7 +40,7 @@ Every kWh, JD and kg CO2 figure comes from `core/`; the language model only choo
 
 - **Bad inputs never crash:** letters, Arabic-Indic digits, lower than last reading, impossible jumps (> 150 kWh/day refused, > 60 warned), blurry or non-meter photos, already over 600, well under 600 (stops early, no cuts).
 - **Outages:** Gemini down or no key → a deterministic agent runs the same tools and the same gate with template messages (yellow banner); Open-Meteo down → same days from stored Amman history; ntfy down → plan still logged, the app says delivery failed.
-- **Tests:** 291 offline pytest cases plus 5 live ones (real Gemini, Open-Meteo, ntfy). Meter reader: 12 / 12 test images exact. DEMO-1 ran end to end with the live key on repeated runs.
+- **Tests:** 293 offline pytest cases plus 5 live ones (real Gemini, Open-Meteo, ntfy). Meter reader: 12 / 12 test images exact. DEMO-1 ran end to end with the live key on repeated runs.
 
 ## 6. What is built, and what is not (honestly)
 

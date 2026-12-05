@@ -92,3 +92,34 @@ def test_out_of_range_values_are_clamped_and_never_negative():
 def test_missing_forecast_is_a_clear_error():
     with pytest.raises(SimulatorError, match="forecast"):
         simulate({}, B)
+
+
+def test_support_amount_is_the_real_one():
+    small = simulate({"forecast_kwh": 171.6, "days_left": 0}, B)
+    assert small["support_jd"] == 2.5 and small["keeps_support"]                # 51-200 kWh tier
+    assert simulate({"forecast_kwh": 40, "days_left": 0}, B)["support_jd"] == 0  # no support under 51
+
+
+def test_gemini_stopping_mid_run_is_marked_once():
+    from types import SimpleNamespace as NS
+    from agent.loop import Agent
+    from core import db
+    from tests.test_agent import AS_OF, FakeWeather, Outbox, call, reply
+    import pathlib, tempfile
+    conn = db.connect(pathlib.Path(tempfile.mkdtemp()) / "x.db")
+    db.seed_from_csv(conn)
+
+    class OneThenDown:
+        models = None
+        def __init__(self):
+            self.models, self.n = self, 0
+        def generate_content(self, model, contents, config):
+            self.n += 1
+            if self.n == 1:
+                return reply(call("get_household", household_id="DEMO-1"))
+            raise ConnectionError("network down")
+
+    r = Agent(conn, AS_OF, client=OneThenDown(), notifier=Outbox(), weather_session=FakeWeather()).run("DEMO-1")
+    tools = [s["tool"] for s in r["steps"]]
+    assert tools.count("switch_to_fallback") == 1 and tools.index("switch_to_fallback") == 1
+    assert r["status"] == "awaiting_approval" and r.get("fallback")

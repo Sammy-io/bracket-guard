@@ -27,6 +27,7 @@ DEFAULT_DB = ROOT / "bracket_guard.db"          # gitignored (*.db)
 HOUSEHOLDS_CSV = ROOT / "data" / "households.csv"
 
 DEMO_AS_OF = dt.date(2026, 11, 26)              # "today" in the DEMO-1 story
+DEMO_NOTE = "We plan to charge the car at home on 28 Nov, about 20 kWh."  # what DEMO-1 tells the agent
 DEMO1_METER_ON_NOV_1 = 18_420.0
 MAX_PLAUSIBLE_KWH_PER_DAY = 150.0               # far above any home; catches typos like an extra digit
 APPLIANCES = ["base", "water_heater", "heating", "cooling", "ev"]

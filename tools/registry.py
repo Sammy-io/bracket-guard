@@ -222,7 +222,7 @@ def t_options(ctx, household_id):
     try:
         res = build_options(f["forecast_kwh"], f["days_left"], profile=h["profile"],
                             daily_rate=f["daily_rate"], has_ev=h["has_ev"], protected=h["protected"],
-                            month=ctx.as_of.month)
+                            month=ctx.as_of.month, planned_ev_kwh=f.get("planned_ev_kwh", 0.0))
     except OptionsError as exc:
         return {"ok": False, "error": str(exc)}
     ctx.options[household_id] = res

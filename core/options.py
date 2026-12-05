@@ -71,12 +71,13 @@ def _protected_kinds(protected) -> set[str]:
     return kinds
 
 
-def candidate_levels(breakdown: dict, days_left: int, has_ev: bool) -> dict[str, list[dict]]:
+def candidate_levels(breakdown: dict, days_left: int, has_ev: bool,
+                     planned_ev_kwh: float = 0.0) -> dict[str, list[dict]]:
     """All levels of every kind of action, each with kwh_off_meter / real_cut_kwh / extra_cost_jd."""
     levels: dict[str, list[dict]] = {}
     station = ev_rate("off_peak", "public_station")
 
-    ev_left = breakdown["ev"] * days_left
+    ev_left = breakdown["ev"] * days_left + max(0.0, float(planned_ev_kwh or 0.0))
     sessions = min(MAX_EV_SESSIONS_MOVED, int(ev_left // EV_SESSION_KWH + (ev_left % EV_SESSION_KWH >= 10)))
     if has_ev and sessions >= 1:
         levels["ev_public"] = [{
@@ -139,7 +140,7 @@ def evaluate(forecast_kwh: float, actions: list[dict]) -> dict:
 
 
 def build_options(forecast_kwh, days_left, *, profile: dict | None = None, daily_rate: float | None = None,
-                  has_ev: bool = False, protected=None, month: int = 11,
+                  has_ev: bool = False, protected=None, month: int = 11, planned_ev_kwh: float = 0.0,
                   limit_kwh: float = LIMIT_KWH, max_plans: int = 3) -> dict:
     """Ranked plans that bring the forecast to limit_kwh or below.
 
@@ -166,7 +167,7 @@ def build_options(forecast_kwh, days_left, *, profile: dict | None = None, daily
                 "note": "The cycle has ended; nothing can change this bill."}
 
     breakdown, estimated = appliance_breakdown(profile, rate, month, has_ev)
-    levels = candidate_levels(breakdown, days_left, has_ev)
+    levels = candidate_levels(breakdown, days_left, has_ev, planned_ev_kwh)
     blocked = _protected_kinds(protected)
     skipped = [{"kind": k, "reason": "on the household's protected list"} for k in levels if k in blocked]
     levels = {k: v for k, v in levels.items() if k not in blocked}

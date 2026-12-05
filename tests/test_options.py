@@ -87,3 +87,12 @@ def test_ranking_prefers_least_discomfort():
 def test_bad_input(args):
     with pytest.raises(OptionsError):
         build_options(*args)
+
+
+def test_planned_ev_charge_can_be_moved_to_public_station():
+    # a household with no EV history but a 20 kWh charge planned: the charge itself is movable
+    without = build_options(615, 5, daily_rate=20, has_ev=True, profile=None)
+    with_planned = build_options(615, 5, daily_rate=20, has_ev=True, profile=None, planned_ev_kwh=20)
+    count = lambda r: sum(1 for o in r["options"] if o["kind"] == "ev_public")
+    assert count(with_planned) >= count(without)
+    assert count(with_planned) >= 1

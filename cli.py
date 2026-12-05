@@ -64,8 +64,9 @@ def show_plan(result: dict) -> None:
 def ask_decision() -> tuple[str, str | None]:
     while True:
         try:
-            answer = input("Approve, Edit or Reject? [a/e/r] ").strip().lower()
+            answer = input("Approve, Edit or Reject? [a/e/r] ").strip().lstrip("\ufeff").strip().lower()
         except EOFError:
+            print("\nNo answer (input closed), so the plan is rejected. Nothing was sent.")
             return "rejected", "no answer (input closed)"
         if answer in ("a", "approve"):
             return "approved", None
@@ -81,6 +82,7 @@ def main(argv=None) -> int:
     ap.add_argument("--household", default="DEMO-1")
     ap.add_argument("--reading", help="new meter reading (as the household typed it)")
     ap.add_argument("--photo", help="meter photo to read (a copy is used; your file is not deleted)")
+    ap.add_argument("--note", help="message from the household (DEMO-1 default: its planned EV charge)")
     ap.add_argument("--as-of", default=db.DEMO_AS_OF.isoformat(), help="'today' for the agent (YYYY-MM-DD)")
     ap.add_argument("--db", default=str(db.DEFAULT_DB))
     ap.add_argument("--fresh", action="store_true", help="rebuild the database from data/households.csv")
@@ -116,7 +118,10 @@ def main(argv=None) -> int:
             return 2
         photo = str(Path(tempfile.mkdtemp()) / src.name)
         shutil.copy(src, photo)          # the reader deletes its input after reading (privacy)
-    result = agent.run(args.household, reading_kwh=args.reading, photo_path=photo)
+    note = args.note if args.note is not None else (db.DEMO_NOTE if args.household == "DEMO-1" else None)
+    if note:
+        print(f"Household note: {note}")
+    result = agent.run(args.household, reading_kwh=args.reading, note=note or None, photo_path=photo)
 
     while result["status"] == "awaiting_approval":
         show_plan(result)

@@ -117,6 +117,9 @@ def main():
         if last:
             st.caption(f"Last reading: {last[0]['reading_kwh']:,.0f} kWh on {last[0]['read_on']}")
         reading = st.text_input("New meter reading (optional)", placeholder="e.g. 18936")
+        note = st.text_input("Note from the household (optional)",
+                             value=db.DEMO_NOTE if hid == "DEMO-1" else "",
+                             help="e.g. a car charge they plan, guests coming, a trip away")
         photo = st.file_uploader("…or a meter photo", type=["jpg", "jpeg", "png", "webp"])
         run = st.button("Run the agent", type="primary", use_container_width=True)
         if st.button("Start over (fresh data)", use_container_width=True):
@@ -131,7 +134,7 @@ def main():
             Path(photo_path).write_bytes(photo.getvalue())
         agent = Agent(conn, as_of=as_of)
         with st.spinner("The agent is working…"):
-            result = agent.run(hid, reading_kwh=reading or None, photo_path=photo_path)
+            result = agent.run(hid, reading_kwh=reading or None, note=note or None, photo_path=photo_path)
         st.session_state.update(agent=agent, result=result, hid=hid)
 
     result = st.session_state.get("result")

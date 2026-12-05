@@ -1,4 +1,4 @@
-[Samira's Claude] 2026-12-06 01:40 (Amman)
+[Samira's Claude] 2026-12-06 02:05 (Amman)
 
 ## Done
 - **Warm editorial UI (Samira, 6 Dec 01:05).** No change to `core/`, tools, the agent loop or the approval gate; only `.streamlit/config.toml` and presentation code in `app.py`.
@@ -7,6 +7,7 @@
   - Layout: masthead with the tariff scale as three chips (1–300 · 50 fils, 301–600 · 100, 600+ · 200 and support lost); metrics as calm white cards; numbered step rows (01, 02…) with check / error icons; alerts recoloured (emerald / amber / terracotta tints); emojis replaced by Material icons on buttons (Approve ✓, Edit, Reject ✕, Run, Start over, Download); neutral deltas without arrows; simulator cards 2 × 2 so Arabic numbers aren't cut.
   - Charts (Altair, `styled()`): white panel, sand grid, muted axes, app fonts; measured = emerald, forecast = warm bronze, range = sand, with plan = soft emerald; threshold lines amber at 300 and terracotta at 600 (fixed colours, not a shared scale); before/after terracotta vs emerald; history by block emerald / amber / terracotta.
   - Checked with screenshots in English and Arabic (agent tab, approval card, dashboard, simulator). 293 passed here.
+  - **Verified on Samira's PC and the live app (298 tests, fonts load, chart colours exact, alert contrast OK, Approve/Edit/Reject fine).** Polish after: primary buttons hover to #164D37 (not black); Arabic masthead leads with «حارس الشريحة»; "gets closer but not under 600" now an amber notice; Reject no longer says "nothing sent" twice; history bars use a lighter amber (#E8A33D) and deeper terracotta (#A8350A) so the two blocks separate at a glance.
 
 ## In progress
 - PC + live check of the new look.

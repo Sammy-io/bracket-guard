@@ -45,7 +45,7 @@ from core import db  # noqa: E402
 from core.ev_share import for_household as ev_share_for  # noqa: E402
 from core.history import THRESHOLDS, before_after, cycle_series, usage_by_period  # noqa: E402
 from core.forecast import forecast_cycle  # noqa: E402
-from core.i18n import LANGS, action_title  # noqa: E402
+from core.i18n import LANGS, action_title, t  # noqa: E402
 from core.options import WATER_HEATER_KW, WATER_HEATER_MAX_SHARE, appliance_breakdown  # noqa: E402
 from core.simulator import SimulatorError, ev_available_kwh, simulate  # noqa: E402
 from reports.report import build_report  # noqa: E402
@@ -127,6 +127,9 @@ BASE_CSS = """
                     border-radius: 0 10px 10px 0; color: var(--bg-ink); }
 .stApp hr { border-color: var(--bg-sand); }
 .stTabs [data-baseweb="tab"] p { font-weight: 600; }
+/* primary buttons darken to a deeper emerald, never black */
+.stApp [data-testid="stBaseButton-primary"]:hover, .stApp [data-testid="stBaseButton-primary"]:active,
+.stApp [data-testid="stBaseButton-primary"]:focus:not(:active) { background-color: #164D37; border-color: #164D37; color: #FFFFFF; }
 </style>
 """
 
@@ -384,7 +387,7 @@ def show_approval(result):
                    "البيت صار فوق 600 kWh بهالدورة، فراح الدعم الشهري. الخطة بتنزّل الفاتورة برضه: "
                    "كل kWh فوق 600 سعره 200 فلس."))
     elif not plan["reaches_limit"]:
-        st.info(tr("This plan gets closer but does not reach 600 kWh.",
+        st.warning(tr("This plan gets closer but does not reach 600 kWh.",
                    "الخطة بتقرّبك بس ما بتوصّلك تحت 600 kWh."))
     hh = db.get_household(session_conn(), result["plan"]["household_id"])
     if hh and hh.get("has_ev"):
@@ -550,7 +553,7 @@ def show_dashboard(conn, hid, as_of):
         x=alt.X("label:N", sort=None, title=None), y=alt.Y("kwh:Q", title="kWh"),
         color=alt.Color("block:N", title=tr("Tariff block", "شريحة التعرفة"),
                         scale=alt.Scale(domain=[tl("up to 300"), tl("301–600"), tl("over 600")],
-                                        range=[EMERALD, AMBER, TERRA])),
+                                        range=[EMERALD, "#E8A33D", "#A8350A"])),
         tooltip=["label:N", "kwh:Q", "days:Q", "bill_jd:Q"])
     r = _rules(float(hist["kwh"].max()), labels=False)
     st.altair_chart(styled(bars + r if r is not None else bars), use_container_width=True, theme=None)
@@ -711,7 +714,8 @@ def masthead() -> str:
     return (
         '<div class="bg-masthead">'
         f'<div class="bg-eyebrow">{tr("Team Emerald Energy · RoboCraft 2.0", "فريق Emerald Energy · RoboCraft 2.0")}</div>'
-        f'<div class="bg-title">Bracket Guard{tr("", " <span>· حارس الشريحة</span>")}</div>'
+        + tr('<div class="bg-title">Bracket Guard</div>',
+             '<div class="bg-title">حارس الشريحة <span>· Bracket Guard</span></div>') +
         '<div class="bg-lede">' + tr(
             "Keeps a Jordanian home under 600 kWh, the line where the bill jumps. "
             "Nothing is sent until the head of household approves.",
@@ -886,7 +890,8 @@ def agent_view(conn):
         if st.session_state.get("last_decision") == "rejected":
             st.info(tr("Plan rejected. Nothing was sent and nothing was logged as an action.",
                        "انرفضت الخطة. ما انبعت إشي وما انسجل أي إجراء.")
-                    + (f"  \n{msg}" if msg and msg.lower() not in ("done", "done.") else ""))
+                    + (f"  \n{msg}" if msg and msg.lower() not in ("done", "done.")
+                       and msg not in (t("fb_rejected", "en"), t("fb_rejected", "ar")) else ""))
         else:
             st.success(msg or tr("Done.", "تم."))
 

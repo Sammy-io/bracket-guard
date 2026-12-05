@@ -89,7 +89,7 @@ def build_report(conn, plan_id: int, out_path: str | Path | None = None) -> dict
     ended = bool(cycle_end) and latest_read >= cycle_end
 
     pdf = FPDF(format="A4")
-    pdf.set_auto_page_break(True, margin=15)
+    pdf.set_auto_page_break(True, margin=12)
     pdf.add_page()
     w = pdf.epw
 
@@ -103,15 +103,15 @@ def build_report(conn, plan_id: int, out_path: str | Path | None = None) -> dict
 
     def line(text, bold=False):
         pdf.set_font("Helvetica", "B" if bold else "", 10)
-        pdf.multi_cell(w, 5.5, _latin(text), new_x="LMARGIN", new_y="NEXT")
+        pdf.multi_cell(w, 5, _latin(text), new_x="LMARGIN", new_y="NEXT")
 
     def table(rows, widths):
         pdf.set_font("Helvetica", "", 10)
         for i, row in enumerate(rows):
             pdf.set_font("Helvetica", "B" if i == 0 else "", 10)
             for cell, cw in zip(row, widths):
-                pdf.cell(w * cw, 7, _latin(cell), border=1)
-            pdf.ln(7)
+                pdf.cell(w * cw, 6, _latin(cell), border=1)
+            pdf.ln(6)
 
     pdf.set_font("Helvetica", "B", 18)
     pdf.set_text_color(*TITLE_BLUE)

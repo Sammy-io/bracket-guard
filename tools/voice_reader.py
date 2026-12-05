@@ -21,14 +21,46 @@ MIN_CONFIDENCE = 0.6
 PROMPT = """This is a short voice note from a household in Jordan about their electricity, usually in Jordanian
 Arabic, sometimes English or mixed. Do two things:
 1. If they say their electricity meter reading (the kWh number on the meter), write it as digits only in
-   reading_digits (e.g. "ثمانطعش ألف وتسعمية وستة وتلاتين" -> "18936"). If they say no meter reading, leave it empty.
+   reading_digits (e.g. "سبع آلاف وميتين وخمسة" -> "7205"). If they say no meter reading, leave it empty.
    Never put other numbers there (phone numbers, money, dates, a planned car charge).
 2. Put everything else they say that matters for their electricity use (plans, car charging, guests, travel,
    things not to touch) in note_en as one short plain-English sentence, keeping any kWh amounts as digits
-   (e.g. "We will charge the car at home on Friday, about 20 kWh."). Empty if nothing else.
+   (e.g. "Guests are staying for a week."). Empty if nothing else.
 Also give transcript (what they said, in the original language), language ("ar", "en" or "mixed"),
 and confidence (0 to 1) that the reading digits are exactly what they said.
-If the audio is silent or not understandable, set understood to false and say why in transcript."""
+The examples above only show the format: never copy them. Use only what is actually said in the audio.
+If the audio is silent, noise, or not understandable, set understood to false, leave reading_digits and
+note_en empty, and say why in transcript."""
+
+MIN_SECONDS = 0.5
+MIN_PEAK = 300                     # 16-bit peak amplitude; below this a WAV is silence (normal speech: thousands)
+PROMPT_ECHOES = ("سبع آلاف وميتين وخمسة", "7205", "Guests are staying for a week")
+
+
+def wav_silence_error(data: bytes) -> str | None:
+    """Code-side check before calling Gemini: a WAV that is too short or silent is refused.
+    Returns an error message, or None if it has sound (or isn't a WAV we can inspect)."""
+    import array
+    import io
+    import wave
+    try:
+        with wave.open(io.BytesIO(data)) as w:
+            width, rate, frames = w.getsampwidth(), w.getframerate(), w.getnframes()
+            raw = w.readframes(frames)
+    except (wave.Error, EOFError, ValueError):
+        return None                                  # not a plain PCM WAV: let the model judge
+    if rate <= 0 or frames / rate < MIN_SECONDS:
+        return "The voice note is too short. Please record it again and say the meter reading."
+    if width == 2:
+        samples = array.array("h", raw[: len(raw) // 2 * 2])
+        peak = max((abs(x) for x in samples), default=0)
+    elif width == 1:
+        peak = max((abs(b - 128) for b in raw), default=0) * 256
+    else:
+        return None
+    if peak < MIN_PEAK:
+        return "I couldn't hear anything in the voice note. Please record it again closer to the microphone, or type the reading."
+    return None
 
 SCHEMA = {
     "type": "object",
@@ -54,6 +86,10 @@ def parse_answer(answer: dict) -> dict:
     if not isinstance(answer, dict):
         return _fail("The voice note gave no usable answer. Please type the reading instead.")
     transcript = str(answer.get("transcript", ""))[:500]
+    echoed = " ".join(str(answer.get(k, "")) for k in ("transcript", "note_en"))
+    if any(e in echoed for e in PROMPT_ECHOES) or str(answer.get("reading_digits", "")).strip() == "7205":
+        return _fail("I couldn't hear a clear reading in the voice note (the reader only repeated its example). "
+                     "Please record it again or type the reading.")
     if not answer.get("understood"):
         return _fail("I couldn't understand the voice note. Please record it again closer to the "
                      "microphone, or type the reading.")
@@ -94,6 +130,8 @@ def read_voice(audio_path: str | Path, client=None, keep_audio: bool = False) ->
             return _fail("The voice note is empty. Please record it again.")
         if len(data) > MAX_BYTES:
             return _fail("The voice note is too long. Please keep it under a minute.")
+        if media_type == "audio/wav" and (silent := wav_silence_error(data)):
+            return _fail(silent)
         from agent import llm
         try:
             if client is None:

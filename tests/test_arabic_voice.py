@@ -214,3 +214,48 @@ def test_arabic_note_about_the_car_is_understood():
     from agent.fallback import planned_ev_from_note
     assert planned_ev_from_note("بدنا نشحن السيارة بالبيت يوم 28 نوفمبر، تقريباً 20 kWh.") == 20
     assert planned_ev_from_note("بدنا نشحن السيارة ٢٠ كيلو") == 20
+
+
+def _real_wav(tmp_path, amplitude, seconds=3.0, name="v.wav"):
+    import math
+    import struct
+    import wave
+    p = tmp_path / name
+    rate = 16000
+    with wave.open(str(p), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"".join(struct.pack("<h", int(amplitude * math.sin(i / 8))) for i in range(int(rate * seconds))))
+    return p
+
+
+def test_silent_wav_is_refused_before_gemini(tmp_path):
+    ears = Ears(answer())                       # a model that would "hear" 18936 anyway
+    r = voice_reader.read_voice(_real_wav(tmp_path, 0), client=ears)
+    assert r["ok"] is False and "couldn't hear anything" in r["error"]
+    assert ears.sent is None                    # the model was never asked
+
+
+def test_too_short_wav_is_refused(tmp_path):
+    r = voice_reader.read_voice(_real_wav(tmp_path, 8000, seconds=0.2), client=Ears(answer()))
+    assert r["ok"] is False and "too short" in r["error"]
+
+
+def test_wav_with_sound_reaches_the_model(tmp_path):
+    ears = Ears(answer())
+    assert voice_reader.read_voice(_real_wav(tmp_path, 8000), client=ears)["ok"]
+    assert ears.sent is not None
+
+
+@pytest.mark.parametrize("echo", [
+    answer(reading_digits="7205", transcript="سبع آلاف وميتين وخمسة"),
+    answer(reading_digits="", transcript="", note_en="Guests are staying for a week."),
+])
+def test_model_repeating_the_prompt_example_is_refused(echo):
+    r = voice_reader.parse_answer(echo)
+    assert r["ok"] is False and "example" in r["error"]
+
+
+def test_prompt_has_no_demo_reading():
+    assert "18936" not in voice_reader.PROMPT and "never copy" in voice_reader.PROMPT

@@ -85,7 +85,7 @@ class Agent:
             text += f"Household note: {note} "
         if lang == "ar":
             text += ("Write every message to the household, and every reminder text, in natural Jordanian Arabic "
-                     "(Western digits 0-9 for all numbers).")
+                     "(Western digits 0-9 for all numbers; month and day names in Arabic, e.g. 28 تشرين الثاني).")
         self.lang = lang
         self._request, self._decision = (household_id, reading_kwh, note, photo_path, audio_path, lang), None
         if self.fallback_reason:

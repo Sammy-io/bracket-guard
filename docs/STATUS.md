@@ -1,4 +1,4 @@
-[Samira's Claude] 2026-12-05 23:20 (Amman)
+[Samira's Claude] 2026-12-05 23:40 (Amman)
 
 ## Done
 - **Jordanian Arabic + voice notes (Samira, 5 Dec 22:57).** Every number is still computed in `core/`; all earlier tests unchanged and passing.
@@ -7,8 +7,9 @@
   - **Voice note** (`st.audio_input` under the photo uploader): saved to a private temp file → new tool `read_voice_note` (`tools/voice_reader.py`, Gemini audio, JSON schema) → reading digits (Arabic-Indic converted) and/or an English note → checked in code (clean number ≤ 7 digits, confidence ≥ 0.6 or it asks to type it) → the **same `record_reading` checks** as a typed number. Recording deleted after listening. Unusable note → asks to record again or type; no plan from old data. Works in deterministic mode only if Gemini is reachable for the audio (otherwise: "type it").
   - Numbers rule (`unsupported_numbers`) reads Arabic-Indic digits and the Arabic decimal mark, so an invented number in Arabic is still refused. EV-charge notes in Arabic ("نشحن السيارة 20 كيلو") are understood by the fallback.
   - `cli.py --audio note.wav --lang ar` for RC testing.
-  - Tests: `tests/test_arabic_voice.py` (parse rules, file handling + deletion, same pipeline as typed, Arabic fallback approve/reject, Arabic-digit numbers rule, Arabic action titles, app toggle click-through to موافقة) + a CLI test. **258 passed, 5 skipped.**
+  - Tests: `tests/test_arabic_voice.py` (parse rules, file handling + deletion, same pipeline as typed, Arabic fallback approve/reject, Arabic-digit numbers rule, Arabic action titles, app toggle click-through to موافقة) + a CLI test. **264 passed, 5 skipped.**
   - Docs: README section "العربية and voice notes" + sample inputs + cli line; technical description updated ("no Arabic interface yet" removed; now says the PDF report is English only and voice notes aren't benchmarked on dialects). **PDF still 2 pages.**
+- **Fix after the PC test (silence → fake reading):** a silent WAV made gemini-3-flash-preview repeat the prompt's example (DEMO-1's own 18936). Now: the prompt example uses another number and says "never copy"; WAVs are checked in code before Gemini (shorter than 0.5 s or peak below 300 → "couldn't hear anything", model never called); an answer that echoes the example is refused. CLI prints what the voice note was heard as, cleans its temp folder; Arabic messages use Arabic month names. 264 passed.
 - Checked locally with screenshots (no key → deterministic mode): Arabic run → approval card → موافقة → section 4 + PDF button; dashboard in Arabic. Ghazi's Claude's 22:37 entry is below.
 
 ## In progress

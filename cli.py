@@ -40,6 +40,10 @@ def show_step(step: dict) -> None:
         print(f"     forecast {out['forecast_kwh']:.0f} kWh (range {out['low']:.0f}-{out['high']:.0f}), "
               f"bill JD {out['bill_jd']:.2f}, extra over 600: JD {out['extra_jd_over_600']:.2f}, "
               f"weather factor {out['weather_factor']}{'' if out['weather_used'] else ' (no weather)'}")
+    elif step["tool"] == "read_voice_note":
+        print(f"     heard: {out.get('transcript', '')!r} -> reading {out.get('reading_kwh')}, note {out.get('note')!r}")
+    elif step["tool"] == "read_meter_photo":
+        print(f"     read {out.get('reading_kwh')} kWh (confidence {out.get('confidence')})")
     elif step["tool"] in ("send_reminder", "schedule_device") and out.get("url"):
         print(f"     delivered: {out['url']}")
 
@@ -78,6 +82,9 @@ def ask_decision() -> tuple[str, str | None]:
         print("Please type a, e or r.")
 
 
+TEMP_DIRS: list[str] = []
+
+
 def _copy_input(path, label):
     """Temp copy of a file the reader will delete; None if not given, False if missing."""
     if not path:
@@ -89,7 +96,9 @@ def _copy_input(path, label):
     if not src.is_file():
         print(f"{label} not found: {src}")
         return False
-    dst = str(Path(tempfile.mkdtemp()) / src.name)
+    folder = tempfile.mkdtemp()
+    TEMP_DIRS.append(folder)
+    dst = str(Path(folder) / src.name)
     shutil.copy(src, dst)
     return dst
 
@@ -149,5 +158,14 @@ def main(argv=None) -> int:
     return 0
 
 
+def _cleanup():
+    import shutil
+    while TEMP_DIRS:
+        shutil.rmtree(TEMP_DIRS.pop(), ignore_errors=True)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    finally:
+        _cleanup()

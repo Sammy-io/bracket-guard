@@ -77,7 +77,7 @@ python cli.py --fresh             # the same agent in the terminal: DEMO-1, appr
 python cli.py --household HH-07   # any of the 50 synthetic households
 python cli.py --photo data/meter_photos/m03.png
 python cli.py --audio note.wav --lang ar   # a voice note (WAV/MP3/M4A/OGG), messages in Arabic
-pytest                            # 258 offline tests; `pytest -m live` also calls Gemini, Open-Meteo, ntfy
+pytest                            # 264 offline tests; `pytest -m live` also calls Gemini, Open-Meteo, ntfy
 ```
 The database (SQLite) is built automatically from `data/households.csv` on first start.
 

@@ -7,7 +7,7 @@ Team Emerald Energy · RoboCraft 2.0.0, Phase 2 · Energy track
 Households on Jordan's subsidized electricity tariff pay 50 / 100 / 200 fils per kWh at 300 / 600 kWh and
 lose their JD 2 monthly support above 600 kWh. Bracket Guard is an AI agent that takes a meter reading
 (typed or a photo), forecasts the end of the billing month with live Amman weather, prices it on the real
-tariff and, if the home will cross 600 kWh, builds the cheapest plan to stay under. **Nothing happens until
+tariff and, if the home will cross 600 kWh, proposes the plan that changes least at home while staying under, and shows what it saves. **Nothing happens until
 the head of household presses Approve**; then it sends real reminders (ntfy.sh push) and produces an
 end-of-cycle PDF report (kWh, JD and kg CO2 saved).
 
@@ -52,7 +52,7 @@ photo, and an optional note. Example: 5 people, EV yes, start 12000 on 1 Dec, to
 | Input | Household | What happens |
 |---|---|---|
 | (nothing) + default note | DEMO-1 | Main case above: plan, approval, reminders, PDF |
-| reading `12030`, start 12000 on the 1st, today the 5th | New household | "On track" (~313 kWh): stops, no plan, no cuts |
+| reading `12030`, start 12000 on the 1st, today the 5th | New household | "On track" (~255 kWh): stops, no plan, no cuts |
 | reading `12090`, 5 people, EV | New household | Plan over 600; try Edit "don't touch the heater" |
 | start 12000 on 6 Nov (cycle day 6), reading `12640` on 5 Dec, EV | New household | Already past 600: says so plainly, plan to limit the bill |
 | photo `data/meter_photos/m01.png` (true 4,821) … `m10.png` | Any | Gemini vision reads the kWh register (12/12 exact in our test) |
@@ -65,7 +65,10 @@ photo, and an optional note. Example: 5 people, EV yes, start 12000 on 1 Dec, to
 | Edit with "don't touch any heater" | After a plan | New plan without room heater and water heater changes |
 
 ## Run it locally
-Requirements: Python 3.11+ (tested on 3.12 and 3.13), internet, a free Gemini API key.
+Requirements: Git, Python 3.11+ (tested on 3.12 and 3.13), internet, about 450 MB of free space (the install takes
+about 2 minutes). A free Gemini API key is needed for the AI agent, meter photos and voice notes; without one the
+app still runs in deterministic mode (yellow banner). While the repository is private, `git clone` asks you to
+sign in with a GitHub account that has access.
 ```
 git clone https://github.com/SamiraSaif07/bracket-guard.git
 cd bracket-guard
@@ -74,16 +77,20 @@ python -m venv .venv
 pip install -r requirements.txt
 copy .env.example .env            # macOS/Linux: cp .env.example .env
 ```
+Use PowerShell on Windows. If it says running scripts is disabled, run `Set-ExecutionPolicy -Scope Process RemoteSigned`
+first (it applies to that window only) and activate again. In Command Prompt, leave out the `# ...` comments.
+
 Put your key in `.env`: `GEMINI_API_KEY=...` (free at https://aistudio.google.com/apikey). Optional:
 `GEMINI_MODEL=gemini-3.1-flash-lite`. Never commit `.env`.
 
 ```
-streamlit run app.py              # the web app, opens http://localhost:8501
+streamlit run app.py              # the web app: then open http://localhost:8501 yourself (Ctrl+C stops it)
 python cli.py --fresh             # the same agent in the terminal: DEMO-1, approve with a / e / r
 python cli.py --household HH-07   # any of the 50 synthetic households
-python cli.py --photo data/meter_photos/m03.png
-python cli.py --audio note.wav --lang ar   # a voice note (WAV/MP3/M4A/OGG), messages in Arabic
-pytest                            # 293 offline tests; `pytest -m live` also calls Gemini, Open-Meteo, ntfy
+python cli.py --photo data/meter_photos/m03.png   # needs the Gemini key
+python cli.py --audio note.wav --lang ar   # needs the key and your own recording (WAV/MP3/M4A/OGG)
+pytest                            # about 1 minute; without a Gemini key expect 309 passed, 2 skipped
+pytest -m "not live"              # only the 306 offline tests (no calls to Gemini, Open-Meteo or ntfy)
 ```
 The database (SQLite) is built automatically from `data/households.csv` on first start.
 

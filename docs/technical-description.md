@@ -2,7 +2,7 @@
 
 **Team Emerald Energy · RoboCraft 2.0.0 Phase 2 · Energy track** · Live app: https://emerald-bracket-guard.streamlit.app/ · Code: github.com/SamiraSaif07/bracket-guard (private, read access for the committee)
 
-Bracket Guard is an AI agent for Jordanian homes on the subsidized tariff (50 / 100 / 200 fils per kWh at 300 / 600 kWh; the JD 2 monthly support is lost above 600). From one meter reading it forecasts the billing month, and if the home will cross 600 kWh it proposes the cheapest plan to stay under, waits for the head of household to approve, then acts.
+Bracket Guard is an AI agent for Jordanian homes on the subsidized tariff (50 / 100 / 200 fils per kWh at 300 / 600 kWh; the JD 2 monthly support is lost above 600). From one meter reading it forecasts the billing month, and if the home will cross 600 kWh it proposes the plan that changes least at home while staying under, shows what it saves, waits for the head of household to approve, then acts.
 
 ## 1. Architecture: components and how they connect
 
@@ -40,7 +40,7 @@ Every kWh, JD and kg CO2 figure comes from `core/`; the language model only choo
 
 - **Bad inputs never crash:** letters, Arabic-Indic digits, lower than last reading, impossible jumps (> 150 kWh/day refused, > 60 warned), blurry or non-meter photos, already over 600, well under 600 (stops early, no cuts).
 - **Outages:** Gemini down or no key → a deterministic agent runs the same tools and the same gate with template messages (yellow banner); Open-Meteo down → same days from stored Amman history; ntfy down → plan still logged, the app says delivery failed.
-- **Tests:** 293 offline pytest cases plus 5 live ones (real Gemini, Open-Meteo, ntfy). Meter reader: 12 / 12 test images exact. DEMO-1 ran end to end with the live key on repeated runs.
+- **Tests:** 306 offline pytest cases plus 5 live ones (real Gemini, Open-Meteo, ntfy). Meter reader: 12 / 12 test images exact. DEMO-1 ran end to end with the live key on repeated runs.
 
 ## 6. What is built, and what is not (honestly)
 
@@ -51,7 +51,7 @@ Every kWh, JD and kg CO2 figure comes from `core/`; the language model only choo
 - No direct link to JEPCO / IDECO / EDCO accounts or smart meters: readings are typed or photographed by the household.
 - No smart-plug control: `schedule_device` records the schedule and notifies the household; it does not switch a device.
 - Plan sizes use rule-of-thumb appliance shares and constants (2 kW water heater, 8 % of heating/cooling per °C), not measured per-home data.
-- The forecast is a simple, explainable model; early in a cycle (fewer than ~7 days) the weather factor can hit its 1.4 cap and over-forecast.
+- The forecast is a simple, explainable model. In a backtest on our synthetic homes (612 monthly cycles, actual temperatures) its mean error was 8 % on days 4 and 10 and 3 % on day 25. The weather factor is softened in the first 14 days, but it still scales all use; from day 10 a forecast without weather was more accurate on this data, so the next step is to apply it to heating and cooling only.
 - Meter-reader accuracy is measured on 12 synthetic images, not on real meter photos; voice notes are tested with recorded samples, not a dialect benchmark; the PDF report is English only; reminders are not tied to the household's own phone number (WhatsApp/SMS) in the demo.
 - Data is synthetic: savings figures are illustrative, not measured on real homes.
 

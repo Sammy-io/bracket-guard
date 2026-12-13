@@ -14,7 +14,7 @@ code { font-family: Consolas, 'Courier New', monospace; font-size: 7.9pt; backgr
 strong { color: #0d2c55; }
 </style></head><body><h1>Bracket Guard — technical description</h1>
 <p><strong>Team Emerald Energy · RoboCraft 2.0.0 Phase 2 · Energy track</strong> · Live app: https://emerald-bracket-guard.streamlit.app/ · Code: github.com/SamiraSaif07/bracket-guard (private, read access for the committee)</p>
-<p>Bracket Guard is an AI agent for Jordanian homes on the subsidized tariff (50 / 100 / 200 fils per kWh at 300 / 600 kWh; the JD 2 monthly support is lost above 600). From one meter reading it forecasts the billing month, and if the home will cross 600 kWh it proposes the cheapest plan to stay under, waits for the head of household to approve, then acts.</p>
+<p>Bracket Guard is an AI agent for Jordanian homes on the subsidized tariff (50 / 100 / 200 fils per kWh at 300 / 600 kWh; the JD 2 monthly support is lost above 600). From one meter reading it forecasts the billing month, and if the home will cross 600 kWh it proposes the plan that changes least at home while staying under, shows what it saves, waits for the head of household to approve, then acts.</p>
 <h2>1. Architecture: components and how they connect</h2>
 <ol>
 <li><strong>Input</strong> (Streamlit web app <code>app.py</code>, or <code>cli.py</code>): pick a household or create a new one; type a reading, upload a meter photo or record a <strong>voice note</strong> (Jordanian Arabic or English); add a note. An <strong>English / العربية</strong> toggle switches every label, the approval card (موافقة / تعديل / رفض) and the agent's messages to Arabic with a right-to-left layout.</li>
@@ -79,7 +79,7 @@ strong { color: #0d2c55; }
 <ul>
 <li><strong>Bad inputs never crash:</strong> letters, Arabic-Indic digits, lower than last reading, impossible jumps (&gt; 150 kWh/day refused, &gt; 60 warned), blurry or non-meter photos, already over 600, well under 600 (stops early, no cuts).</li>
 <li><strong>Outages:</strong> Gemini down or no key → a deterministic agent runs the same tools and the same gate with template messages (yellow banner); Open-Meteo down → same days from stored Amman history; ntfy down → plan still logged, the app says delivery failed.</li>
-<li><strong>Tests:</strong> 293 offline pytest cases plus 5 live ones (real Gemini, Open-Meteo, ntfy). Meter reader: 12 / 12 test images exact. DEMO-1 ran end to end with the live key on repeated runs.</li>
+<li><strong>Tests:</strong> 306 offline pytest cases plus 5 live ones (real Gemini, Open-Meteo, ntfy). Meter reader: 12 / 12 test images exact. DEMO-1 ran end to end with the live key on repeated runs.</li>
 </ul>
 <h2>6. What is built, and what is not (honestly)</h2>
 <p><strong>Built and working:</strong> the full path from reading/photo to approved action; live weather; tariff-exact pricing; joint plan options; Approve / Edit / Reject; real push reminders; PDF report; dashboard; car's share of the meter; new-household input for unseen cases; Arabic interface and voice notes; deterministic fallback; public deployment.</p>
@@ -88,7 +88,7 @@ strong { color: #0d2c55; }
 <li>No direct link to JEPCO / IDECO / EDCO accounts or smart meters: readings are typed or photographed by the household.</li>
 <li>No smart-plug control: <code>schedule_device</code> records the schedule and notifies the household; it does not switch a device.</li>
 <li>Plan sizes use rule-of-thumb appliance shares and constants (2 kW water heater, 8 % of heating/cooling per °C), not measured per-home data.</li>
-<li>The forecast is a simple, explainable model; early in a cycle (fewer than ~7 days) the weather factor can hit its 1.4 cap and over-forecast.</li>
+<li>The forecast is a simple, explainable model. In a backtest on our synthetic homes (612 monthly cycles, actual temperatures) its mean error was 8 % on days 4 and 10 and 3 % on day 25. The weather factor is softened in the first 14 days, but it still scales all use; from day 10 a forecast without weather was more accurate on this data, so the next step is to apply it to heating and cooling only.</li>
 <li>Meter-reader accuracy is measured on 12 synthetic images, not on real meter photos; voice notes are tested with recorded samples, not a dialect benchmark; the PDF report is English only; reminders are not tied to the household's own phone number (WhatsApp/SMS) in the demo.</li>
 <li>Data is synthetic: savings figures are illustrative, not measured on real homes.</li>
 </ul>

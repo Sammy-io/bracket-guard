@@ -44,7 +44,7 @@ from channels import ntfy  # noqa: E402
 from core import db  # noqa: E402
 from core.ev_share import for_household as ev_share_for  # noqa: E402
 from core.history import THRESHOLDS, before_after, cycle_series, usage_by_period  # noqa: E402
-from core.forecast import forecast_cycle  # noqa: E402
+from core.forecast import forecast_cycle, heating_cooling_projection  # noqa: E402
 from core.i18n import LANGS, action_title, t  # noqa: E402
 from core.options import WATER_HEATER_KW, WATER_HEATER_MAX_SHARE, appliance_breakdown  # noqa: E402
 from core.simulator import SimulatorError, ev_available_kwh, simulate  # noqa: E402
@@ -186,9 +186,9 @@ def session_conn():
 TOOL_LABELS = {
     "get_household": "Read the household profile", "record_reading": "Store the meter reading",
     "read_meter_photo": "Read the meter photo (Gemini vision)", "get_cycle_usage": "kWh used so far this cycle",
-    "get_weather": "Live weather for Amman (Open-Meteo)", "forecast_end_of_cycle": "Forecast the end of the cycle",
+    "get_weather": "Amman weather (Open-Meteo)", "forecast_end_of_cycle": "Forecast the end of the cycle",
     "read_voice_note": "Understand the voice note (Gemini audio)",
-    "switch_to_fallback": "Gemini stopped here: deterministic mode runs the same tools again from the start",
+    "switch_to_fallback": "Gemini stopped here. Deterministic mode took over.",
     "price_kwh": "Price on the subsidized tariff", "get_ev_share": "Car's share of the meter (estimate)", "find_plan_options": "Find plans to stay under 600 kWh",
     "propose_plan": "Ask the head of household", "send_reminder": "Send a reminder (ntfy.sh push)",
     "schedule_device": "Record a device schedule", "log_plan": "Log the approved plan",
@@ -198,8 +198,8 @@ TOOL_LABELS = {
 TOOL_LABELS_AR = {
     "get_household": "قراءة بيانات البيت", "record_reading": "حفظ قراءة العداد",
     "read_meter_photo": "قراءة صورة العداد (Gemini)",
-    "switch_to_fallback": "Gemini وقف هون: الوضع الثابت بيعيد نفس الأدوات من البداية", "read_voice_note": "فهم الرسالة الصوتية (Gemini)",
-    "get_cycle_usage": "الاستهلاك لحد هلّق بهالدورة", "get_weather": "الطقس المباشر في عمّان (Open-Meteo)",
+    "switch_to_fallback": "Gemini وقف هون. الوكيل كمّل بالوضع الثابت.", "read_voice_note": "فهم الرسالة الصوتية (Gemini)",
+    "get_cycle_usage": "الاستهلاك لحد هلّق بهالدورة", "get_weather": "طقس عمّان (Open-Meteo)",
     "forecast_end_of_cycle": "توقع آخر الدورة", "price_kwh": "السعر على التعرفة المدعومة",
     "get_ev_share": "حصة السيارة من العداد (تقدير)", "find_plan_options": "خطط عشان تضل تحت 600 kWh",
     "propose_plan": "سؤال رب الأسرة", "send_reminder": "إرسال تذكير (ntfy.sh)",
@@ -246,10 +246,10 @@ def explain(tool: str, out: dict) -> str | None:
                     + "; audio deleted after listening.")
         if tool == "get_cycle_usage":
             return (f"{out['latest_kwh']:,.0f} − {out['baseline_kwh']:,.0f} (meter on {out['baseline_on']}) = "
-                    f"**{out['kwh_so_far']:.0f} kWh** in {out['days_elapsed']} days · {out['days_left']} days left "
+                    f"**{out['kwh_so_far']} kWh** in {out['days_elapsed']} days · {out['days_left']} days left "
                     f"(cycle {out['cycle_start']} → {out['cycle_end']})")
         if tool == "get_weather":
-            return (f"Degree-days so far {out['past_degree_days']} over {out['past_days']} days · "
+            return (f"{out.get('source', 'Open-Meteo')} · Degree-days so far {out['past_degree_days']} over {out['past_days']} days · "
                     f"next {out['forecast_days']} days {out['forecast_degree_days']} "
                     f"(mean {out['past_mean_temp_c']} °C → {out['forecast_mean_temp_c']} °C)")
         if tool == "forecast_end_of_cycle":
@@ -258,7 +258,7 @@ def explain(tool: str, out: dict) -> str | None:
                     f"(range {out['low']}–{out['high']}) → bill JD {out['bill_jd']:.2f}, "
                     f"JD {out['extra_jd_over_600']:.2f} more than at 600 kWh")
         if tool == "get_ev_share":
-            return (f"Car ≈ **{out['ev_kwh']:.0f} kWh** ({out['ev_pct_kwh']:.0f}%) adds **JD {out['ev_jd']:.2f}** "
+            return (f"Car ≈ **{out['ev_kwh']:.1f} kWh** ({out['ev_pct_kwh']:.0f}%) adds **JD {out['ev_jd']:.2f}** "
                     f"({out['ev_pct_jd']:.0f}% of the bill): bill JD {out['bill_jd']:.2f} − JD "
                     f"{out['bill_without_ev_jd']:.2f} without the car · estimate, not metered")
         if tool == "price_kwh":
@@ -268,13 +268,13 @@ def explain(tool: str, out: dict) -> str | None:
             if not out["plans"]:
                 return "Already under 600 kWh: no plan needed." if out["under_limit"] else (out.get("note") or "")
             p = out["plans"][0]
-            return (f"Need to avoid {out['needed_kwh']} kWh · best plan: {p['kwh_after']} kWh, JD "
+            return (f"Need to avoid {out['needed_kwh']} kWh · first choice: {p['kwh_after']} kWh, JD "
                     f"{p['bill_before_jd']:.2f} → {p['bill_after_jd']:.2f}, saves JD {p['saved_jd']:.2f}, "
                     f"{p['co2_kg_saved']} kg CO2 · {len(out['plans'])} plan(s) priced jointly")
         if tool == "propose_plan":
             return f"Plan {out['plan_id']} saved as *proposed*. The agent stops here until a human decides."
         if tool in ("send_reminder", "schedule_device"):
-            return "Delivered to ntfy.sh" if out.get("ok") or out.get("notified") else None
+            return "Delivered to ntfy.sh" if out.get("ok") and out.get("notified", True) else tr("Notification failed", "فشل إرسال التنبيه")
         if tool == "log_plan":
             return "Plan logged (allowed only because it is approved in the database)."
     except (KeyError, TypeError, ValueError):
@@ -300,10 +300,10 @@ def explain_ar(tool: str, out: dict) -> str | None:
                     + "؛ انحذف التسجيل بعد السماع.")
         if tool == "get_cycle_usage":
             return (f"{out['latest_kwh']:,.0f} − {out['baseline_kwh']:,.0f} (العداد بتاريخ {out['baseline_on']}) = "
-                    f"**{out['kwh_so_far']:.0f} kWh** خلال {out['days_elapsed']} يوم · باقي {out['days_left']} يوم "
+                    f"**{out['kwh_so_far']} kWh** خلال {out['days_elapsed']} يوم · باقي {out['days_left']} يوم "
                     f"(الدورة {out['cycle_start']} ← {out['cycle_end']})")
         if tool == "get_weather":
-            return (f"درجات التدفئة/التبريد لحد هلّق {out['past_degree_days']} خلال {out['past_days']} يوم · "
+            return (f"{out.get('source', 'Open-Meteo')} · درجات التدفئة/التبريد لحد هلّق {out['past_degree_days']} خلال {out['past_days']} يوم · "
                     f"الأيام الـ{out['forecast_days']} الجاية {out['forecast_degree_days']} "
                     f"(المعدل {out['past_mean_temp_c']} °C ← {out['forecast_mean_temp_c']} °C)")
         if tool == "forecast_end_of_cycle":
@@ -312,7 +312,7 @@ def explain_ar(tool: str, out: dict) -> str | None:
                     f"(المدى {out['low']}–{out['high']}) ← الفاتورة {out['bill_jd']:.2f} دينار، "
                     f"أكثر بـ {out['extra_jd_over_600']:.2f} دينار من 600 kWh")
         if tool == "get_ev_share":
-            return (f"السيارة ≈ **{out['ev_kwh']:.0f} kWh** ({out['ev_pct_kwh']:.0f}%) بتزيد **{out['ev_jd']:.2f} دينار** "
+            return (f"السيارة ≈ **{out['ev_kwh']:.1f} kWh** ({out['ev_pct_kwh']:.0f}%) بتزيد **{out['ev_jd']:.2f} دينار** "
                     f"({out['ev_pct_jd']:.0f}% من الفاتورة): {out['bill_jd']:.2f} − {out['bill_without_ev_jd']:.2f} "
                     f"بدون السيارة · تقدير، مش عداد منفصل")
         if tool == "price_kwh":
@@ -322,13 +322,13 @@ def explain_ar(tool: str, out: dict) -> str | None:
             if not out["plans"]:
                 return "تحت 600 kWh أصلاً: ما في داعي لخطة." if out["under_limit"] else (out.get("note") or "")
             p = out["plans"][0]
-            return (f"لازم نوفّر {out['needed_kwh']} kWh · أحسن خطة: {p['kwh_after']} kWh، الفاتورة "
+            return (f"لازم نوفّر {out['needed_kwh']} kWh · الخيار الأول: {p['kwh_after']} kWh، الفاتورة "
                     f"{p['bill_before_jd']:.2f} ← {p['bill_after_jd']:.2f}، توفير {p['saved_jd']:.2f} دينار، "
                     f"{p['co2_kg_saved']} كغ CO2 · {len(out['plans'])} خطة محسوبة")
         if tool == "propose_plan":
             return f"الخطة {out['plan_id']} انحفظت *مقترحة*. الوكيل بيوقف هون لحد ما رب الأسرة يقرر."
         if tool in ("send_reminder", "schedule_device"):
-            return "وصل على ntfy.sh" if out.get("ok") or out.get("notified") else None
+            return "وصل على ntfy.sh" if out.get("ok") and out.get("notified", True) else tr("Notification failed", "فشل إرسال التنبيه")
         if tool == "log_plan":
             return "الخطة انسجلت (مسموح بس لأنها موافق عليها بقاعدة البيانات)."
     except (KeyError, TypeError, ValueError):
@@ -368,8 +368,8 @@ def show_approval(result):
     f = result["plan"]["forecast"]
     st.subheader(tr("Approval needed", "بدنا موافقتك"))
     c1, c2, c3 = st.columns(3)
-    c1.metric(tr("Forecast", "التوقع"), f"{f['forecast_kwh']:.0f} kWh",
-              tr("range", "المدى") + f" {f['low']:.0f}–{f['high']:.0f}", delta_color="off", delta_arrow="off")
+    c1.metric(tr("Forecast", "التوقع"), f"{f['forecast_kwh']} kWh",
+              tr("range", "المدى") + f" {f['low']}–{f['high']}", delta_color="off", delta_arrow="off")
     c2.metric(tr("Bill if nothing changes", "الفاتورة إذا ما تغيّر إشي"), jd(f['bill_jd']))
     c3.metric(tr("Extra for going over 600", "الزيادة لأنك فوق 600"), jd(f['extra_jd_over_600']))
     st.markdown(tr("**Proposed plan**", "**الخطة المقترحة**"))
@@ -378,9 +378,18 @@ def show_approval(result):
         st.markdown(f"- {action_title(a, lang())}" + (f"  \n  <small>{how}</small>" if how else ""),
                     unsafe_allow_html=True)
     c1, c2, c3 = st.columns(3)
-    c1.metric(tr("After the plan", "بعد الخطة"), f"{plan['kwh_after']:.1f} kWh")
+    c1.metric(tr("After the plan", "بعد الخطة"), f"{plan['kwh_after']} kWh")
     c2.metric(tr("Saves", "التوفير"), jd(plan['saved_jd']))
     c3.metric(tr("CO2 saved", "CO2 أقل"), f"{plan['co2_kg_saved']:.1f} " + tr("kg", "كغ"))
+    best = plan.get("max_saving_under_limit_jd")
+    if best is not None and plan["reaches_limit"]:
+        st.caption(tr(f"We rank by least disruption, then savings. The largest saving among plans at or below "
+                      f"600 kWh is JD {best:.2f}.",
+                      f"منرتّب الخطط حسب أقل تغيير بالروتين وبعدها التوفير. أكبر توفير ضمن حد 600 هو {best:.2f} دينار."))
+    if plan["extra_cost_jd"]:
+        st.caption(tr(f"Savings include JD {plan['extra_cost_jd']:.2f} for station energy. "
+                      "Any station service fee reduces the saving.",
+                      f"حسبنا تكلفة الشحن بالمحطة {plan['extra_cost_jd']:.2f} دينار. أي عمولة إضافية بتقلّل التوفير."))
     if f.get("already_over_600"):
         st.info(tr("This home is already past 600 kWh this cycle, so the monthly support is lost. "
                    "The plan still lowers the bill: every kWh above 600 costs 200 fils.",
@@ -404,9 +413,12 @@ def show_ev_share(ev: dict, compact: bool = False):
     """The car's share of the shared house meter. Always labelled as an estimate."""
     if not ev or not ev.get("ok"):
         return
+    if ev.get("capped_at_meter"):
+        st.caption(tr("Profile estimate capped at the total forecast. Check the charging profile.",
+                      "تقدير الشحن وصل لسقف توقع العداد. راجع بيانات السيارة."))
     st.markdown(tr("**Car charging on the house meter (estimate)**", "**شحن السيارة على عداد البيت (تقدير)**"))
     c1, c2, c3 = st.columns(3)
-    c1.metric(tr("Car kWh this cycle", "kWh السيارة بهالدورة"), f"{ev['ev_kwh']:.0f} kWh",
+    c1.metric(tr("Car kWh this cycle", "kWh السيارة بهالدورة"), f"{ev['ev_kwh']:.1f} kWh",
               f"{ev['ev_pct_kwh']:.0f}% " + tr("of the meter", "من العداد"), delta_color="off", delta_arrow="off")
     c2.metric(tr("Car's share of the bill", "حصة السيارة من الفاتورة"), jd(ev['ev_jd']),
               f"{ev['ev_pct_jd']:.0f}% " + tr("of the bill", "من الفاتورة"), delta_color="off", delta_arrow="off")
@@ -433,8 +445,11 @@ def show_ev_share(ev: dict, compact: bool = False):
 
 def _latest_output(result, tool):
     for s in reversed((result or {}).get("steps", [])):
-        if s["tool"] == tool and isinstance(s["output"], dict) and s["output"].get("ok", True):
-            return s["output"]
+        if s["tool"] == tool:
+            out = s.get("output")
+            return out if isinstance(out, dict) and out.get("ok", True) else None
+        if s["tool"] == "record_reading" and tool in ("get_cycle_usage", "forecast_end_of_cycle", "propose_plan"):
+            break
     return None
 
 
@@ -478,7 +493,8 @@ def show_dashboard(conn, hid, as_of):
     forecast = _latest_output(result, "forecast_end_of_cycle")
     plan = None
     prop = _latest_output(result, "propose_plan")
-    if prop and prop.get("plan_id"):
+    if prop and prop.get("plan_id") and (result.get("status") == "awaiting_approval"
+                                         or st.session_state.get("approved_plan_id") == prop["plan_id"]):
         stored = db.get_plan(conn, prop["plan_id"])
         if stored:
             plan, forecast = stored["options"][0], forecast or stored["forecast"]
@@ -503,18 +519,18 @@ def show_dashboard(conn, hid, as_of):
                                          alt.value([3, 3]), alt.value([1, 0])),
                 tooltip=["series:N", "date:T", "kwh:Q"])
             rules = _rules(max(y_max, 600))
-            st.altair_chart(styled((lines + rules) if rules is not None else lines), use_container_width=True,
+            st.altair_chart(styled((lines + rules) if rules is not None else lines), width="stretch",
                             theme=None)
             c1, c2, c3 = st.columns(3)
-            c1.metric(tr("Used so far", "المستهلك لحد هلّق"), f"{usage['kwh_so_far']:.0f} kWh",
+            c1.metric(tr("Used so far", "المستهلك لحد هلّق"), f"{usage['kwh_so_far']} kWh",
                       f"{usage['days_elapsed']} " + tr("days", "يوم"), delta_color="off", delta_arrow="off")
-            c2.metric(tr("Forecast", "التوقع"), f"{forecast['forecast_kwh']:.0f} kWh",
-                      f"{forecast['low']:.0f}–{forecast['high']:.0f}", delta_color="off", delta_arrow="off")
+            c2.metric(tr("Forecast", "التوقع"), f"{forecast['forecast_kwh']} kWh",
+                      f"{forecast['low']}–{forecast['high']}", delta_color="off", delta_arrow="off")
             c3.metric(tr("Bill if nothing changes", "الفاتورة إذا ما تغيّر إشي"), jd(forecast['bill_jd']))
         else:
-            st.caption(tr(f"Used so far: {usage['kwh_so_far']:.0f} kWh in {usage['days_elapsed']} days. "
+            st.caption(tr(f"Used so far: {usage['kwh_so_far']} kWh in {usage['days_elapsed']} days. "
                           "Run the agent to see the forecast against the 300 and 600 kWh lines.",
-                          f"المستهلك لحد هلّق: {usage['kwh_so_far']:.0f} kWh خلال {usage['days_elapsed']} يوم. "
+                          f"المستهلك لحد هلّق: {usage['kwh_so_far']} kWh خلال {usage['days_elapsed']} يوم. "
                           "شغّل الوكيل عشان تشوف التوقع مقابل خطّي 300 و600 kWh."))
 
     if forecast and plan:
@@ -527,13 +543,13 @@ def show_dashboard(conn, hid, as_of):
                                                     scale=alt.Scale(domain=[tl("Without the plan"), tl("With the plan")],
                                                                     range=[TERRA, EMERALD])))
         kwh = base.mark_bar().encode(y=alt.Y("kwh:Q", title="kWh"), tooltip=["case", "kwh"])
-        kwh_text = base.mark_text(dy=-8).encode(y="kwh:Q", text=alt.Text("kwh:Q", format=".1f"))
+        kwh_text = base.mark_text(dy=-8).encode(y="kwh:Q", text=alt.Text("kwh:Q", format=".2~f"))
         r = _rules(float(ba["kwh"].max()), labels=False)
-        c1.altair_chart(styled(kwh + kwh_text + r if r is not None else kwh + kwh_text), use_container_width=True,
+        c1.altair_chart(styled(kwh + kwh_text + r if r is not None else kwh + kwh_text), width="stretch",
                         theme=None)
         jd_bars = base.mark_bar().encode(y=alt.Y("jd:Q", title=tr("JD (incl. public charging)", "دينار (مع الشحن العام)")), tooltip=["case", "jd"])
         jd_text = base.mark_text(dy=-8).encode(y="jd:Q", text=alt.Text("jd:Q", format=".2f"))
-        c2.altair_chart(styled(jd_bars + jd_text), use_container_width=True, theme=None)
+        c2.altair_chart(styled(jd_bars + jd_text), width="stretch", theme=None)
         st.caption(tr("Dashed lines: 300 and 600 kWh. JD with the plan includes what the public charging costs.",
                       "الخطوط المتقطعة: 300 و600 kWh. الدينار مع الخطة بيشمل تكلفة الشحن بالمحطة العامة."))
 
@@ -556,7 +572,7 @@ def show_dashboard(conn, hid, as_of):
                                         range=[EMERALD, "#E8A33D", "#A8350A"])),
         tooltip=["label:N", "kwh:Q", "days:Q", "bill_jd:Q"])
     r = _rules(float(hist["kwh"].max()), labels=False)
-    st.altair_chart(styled(bars + r if r is not None else bars), use_container_width=True, theme=None)
+    st.altair_chart(styled(bars + r if r is not None else bars), width="stretch", theme=None)
     full = hist[~hist["partial"]]
     if full.empty:
         st.caption(tr("No full months yet: only the current cycle so far. Dashed lines: 300 and 600 kWh.",
@@ -567,6 +583,30 @@ def show_dashboard(conn, hid, as_of):
     else:
         st.caption(f"Dashed lines: 300 and 600 kWh. {len(full)} full months: {int((full['kwh'] > 600).sum())} over 600 kWh. "
                    f"Average {full['kwh'].mean():.0f} kWh, bills JD {full['bill_jd'].min():.2f}–{full['bill_jd'].max():.2f}.")
+
+
+def show_weather_comparison(forecast, breakdown, estimated):
+    """Compare an alternative model without repricing the approved or proposed plan."""
+    if not forecast.get("weather_used") or forecast.get("raw_weather_factor") is None:
+        return
+    total = sum(breakdown.values())
+    assumed = estimated or total <= 0
+    share = 0.25 if assumed else (breakdown["heating"] + breakdown["cooling"]) / total
+    alternative = heating_cooling_projection(forecast, share)
+    with st.expander(tr("What if weather affected only heating and cooling?",
+                        "كيف بتتغيّر النتيجة لو أثّر الطقس بس على التدفئة والتبريد؟")):
+        left, right = st.columns(2)
+        left.metric(tr("Plan forecast", "توقّع الخطة"), f"{forecast['forecast_kwh']} kWh")
+        right.metric(tr("Experimental forecast", "توقّع تجريبي"), f"{alternative} kWh")
+        source = tr("assumed", "افتراض") if assumed else tr("synthetic appliance profile", "بيانات الأجهزة الافتراضية")
+        st.caption(tr(
+            f"Heating and cooling account for {share:.1%} of use ({source}). The comparison applies the full "
+            "weather ratio to that share alone. Extra EV charging stays separate. The proposed plan uses the original forecast.",
+            f"حصّة التدفئة والتبريد {share:.1%} من الاستهلاك ({source}). هون طبّقنا عامل الطقس الكامل بس على هالحصة. "
+            "شحن السيارة الإضافي بيضل منفصل. الخطة بتعتمد على التوقّع الأصلي."))
+        if (alternative > 600) != (forecast["forecast_kwh"] > 600):
+            st.warning(tr("The forecasts disagree about crossing 600 kWh. Take another reading before relying on the estimate.",
+                          "التوقّعين مختلفين بخصوص تجاوز 600 kWh. خذ قراءة جديدة قبل الاعتماد على التقدير."))
 
 
 def show_simulator(conn, hid, as_of):
@@ -590,13 +630,15 @@ def show_simulator(conn, hid, as_of):
             st.caption(str(exc))
             return
     breakdown, estimated = appliance_breakdown(h.get("profile"), forecast["daily_rate"], as_of.month, h["has_ev"])
-    st.caption(tr("Baseline: the agent's forecast with live weather." if live else
-                  "Baseline: kWh so far × days left, without weather (run the agent for the live-weather forecast).",
-                  "الأساس: توقع الوكيل مع الطقس المباشر." if live else
-                  "الأساس: الاستهلاك لحد هلّق × الأيام الباقية بدون طقس (شغّل الوكيل للتوقع مع الطقس المباشر).")
+    st.caption(tr("Baseline: the agent's forecast." if live else
+                  "Baseline: kWh so far + daily average × days left. Weather and the extra charge are excluded.",
+                  "الأساس: توقع الوكيل." if live else
+                  "الأساس: الاستهلاك لحد هلّق + المعدل اليومي × الأيام الباقية، بدون الطقس والشحن الإضافي.")
                + tr(f" {forecast['days_left']} days left.", f" باقي {forecast['days_left']} يوم."))
 
+    show_weather_comparison(forecast, breakdown, estimated)
     ev_max = ev_available_kwh(breakdown, forecast["days_left"], forecast.get("planned_ev_kwh", 0.0))
+    ev_max = min(ev_max, 200.0, forecast["forecast_kwh"] - forecast.get("kwh_so_far", 0))
     c1, c2 = st.columns(2)
     k = f"sim_{hid}_"
     ev = 0 if ev_max < 5 else c1.slider(tr("EV charging moved to a public station off-peak (kWh)", "شحن السيارة المنقول لمحطة عامة خارج الذروة (kWh)"),
@@ -621,7 +663,7 @@ def show_simulator(conn, hid, as_of):
 
     c1, c2 = st.columns(2)
     c3, c4 = st.columns(2)
-    c1.metric(tr("End of cycle", "آخر الدورة"), f"{sim['kwh_after']:.1f} kWh",
+    c1.metric(tr("End of cycle", "آخر الدورة"), f"{sim['kwh_after']} kWh",
               (f"{sim['kwh_after'] - sim['baseline_kwh']:+.1f} kWh"
                if sim["kwh_after"] != sim["baseline_kwh"] else None), delta_color="inverse")
     c2.metric(tr("Bill (EMRC brackets)", "الفاتورة (شرائح الهيئة)"), jd(sim["bill_after_jd"]),
@@ -630,21 +672,24 @@ def show_simulator(conn, hid, as_of):
               (tr("after station ", "ناقص المحطة ") + jd(sim["public_charging_jd"]))
               if sim["public_charging_jd"] else None, delta_color="off", delta_arrow="off")
     c4.metric(tr("CO2 avoided", "CO2 أقل"), f"{sim['co2_kg_avoided']:.1f} " + tr("kg", "كغ"))
+    if sim["ev_moved_kwh"]:
+        st.caption(tr("The off-peak station estimate excludes service fees.",
+                      "تقدير الشحن خارج الذروة ما بشمل عمولة المحطة."))
     if sim["under_limit"]:
         keep_en = f", and the JD {sim['support_jd']:g} monthly support is kept" if sim["support_jd"] else ""
         keep_ar = f"، والدعم الشهري {sim['support_jd']:g} دينار بيضل" if sim["support_jd"] else ""
-        st.success(icon=":material/verified:", body=tr(f"Stays under 600 kWh ({abs(sim['kwh_to_limit']):.1f} kWh to spare): "
+        st.success(icon=":material/verified:", body=tr(f"Stays under 600 kWh ({abs(sim['kwh_to_limit'])} kWh to spare): "
                       f"no 200-fils kWh{keep_en}.",
-                      f"بتضل تحت 600 kWh (باقي {abs(sim['kwh_to_limit']):.1f} kWh): ما في kWh بـ200 فلس{keep_ar}."))
+                      f"بتضل تحت 600 kWh (باقي {abs(sim['kwh_to_limit'])} kWh): ما في kWh بـ200 فلس{keep_ar}."))
     else:
-        st.error(icon=":material/warning:", body=tr(f"Over the 600 kWh cliff by {sim['kwh_to_limit']:.1f} kWh: those kWh cost 200 fils "
+        st.error(icon=":material/warning:", body=tr(f"Over the 600 kWh cliff by {sim['kwh_to_limit']} kWh: those kWh cost 200 fils "
                     "and the JD 2 monthly support is lost.",
-                    f"فوق حد 600 kWh بـ {sim['kwh_to_limit']:.1f} kWh: هدول سعرهم 200 فلس وبيروح الدعم الشهري 2 دينار."))
+                    f"فوق حد 600 kWh بـ {sim['kwh_to_limit']} kWh: هدول سعرهم 200 فلس وبيروح الدعم الشهري 2 دينار."))
     parts = [tr(f"weather {sim['weather_kwh']:+.1f}", f"الطقس {sim['weather_kwh']:+.1f}"),
              tr(f"car moved −{sim['ev_moved_kwh']:.1f}", f"السيارة −{sim['ev_moved_kwh']:.1f}"),
              tr(f"water heater −{sim['water_heater_cut_kwh']:.1f}", f"السخان −{sim['water_heater_cut_kwh']:.1f}"),
              tr(f"heater/AC −{sim['setpoint_cut_kwh']:.1f}", f"الصوبة/المكيف −{sim['setpoint_cut_kwh']:.1f}")]
-    st.caption(f"{sim['forecast_kwh']:.1f} kWh · " + " · ".join(parts) + f" = {sim['kwh_after']:.1f} kWh. "
+    st.caption(f"{sim['forecast_kwh']} kWh · " + " · ".join(parts) + f" = {sim['kwh_after']} kWh. "
                + tr("Same rules as the agent's plans (2 kW water heater, 8 % per °C); CO2 counts real cuts only.",
                     "نفس قواعد خطط الوكيل (سخان 2 kW، و8% لكل درجة)؛ الـCO2 بس للتوفير الحقيقي.")
                + (tr(" Appliance split estimated from the daily rate.", " توزيع الأجهزة تقديري من المعدل اليومي.")
@@ -694,7 +739,22 @@ def create_new_household(conn, form) -> str | None:
     if not form["start_reading"].strip():
         return tr("Type the meter reading at the start of this cycle.",
                   "اكتب قراءة العداد ببداية هالدورة (start of this cycle).")
-    if db.get_household(conn, form["hid"]) is None or not db.get_readings(conn, form["hid"]):
+    household = db.get_household(conn, form["hid"])
+    stored = db.get_readings(conn, form["hid"]) if household else []
+    if stored:
+        try:
+            same = (household["profile"].get("entered_by") == "judge"
+                    and household["people"] == form["people"] and household["has_ev"] == form["has_ev"]
+                    and household["cycle_start_day"] == form["start_day"]
+                    and household["protected"] == form["protected"]
+                    and stored[0]["read_on"] == form["start_on"].isoformat()
+                    and stored[0]["reading_kwh"] == float(form["start_reading"]))
+        except ValueError:
+            same = False
+        if not same:
+            return tr("That household already exists with different details. Pick a new name or press Start over.",
+                      "اسم البيت مستخدم ببيانات مختلفة. اختار اسم جديد أو اضغط ابدأ من جديد.")
+    else:
         r = db.upsert_household(conn, form["hid"], form["people"], form["has_ev"],
                                 profile={"synthetic": True, "entered_by": "judge"},
                                 protected=form["protected"], cycle_start_day=form["start_day"])
@@ -717,14 +777,14 @@ def masthead() -> str:
         + tr('<div class="bg-title">Bracket Guard</div>',
              '<div class="bg-title">حارس الشريحة <span>· Bracket Guard</span></div>') +
         '<div class="bg-lede">' + tr(
-            "Keeps a Jordanian home under 600 kWh, the line where the bill jumps. "
-            "Nothing is sent until the head of household approves.",
+            "Helps a Jordanian home stay at or below 600 kWh. "
+            "Reminders require household approval. Use fictional data only.",
             "بيساعد البيت الأردني يضل تحت 600 kWh، الحد اللي بتقفز عنده الفاتورة. "
-            "ما بينبعت إشي قبل موافقة رب الأسرة.") + '</div>'
+            "التذكيرات بتحتاج موافقة رب الأسرة. استخدم بيانات وهمية فقط.") + '</div>'
         '<div class="bg-scale">'
         f'<span class="bg-chip"><b>1–300</b> kWh · 50 {tr("fils", "فلس")}</span>'
         f'<span class="bg-chip amber"><b>301–600</b> kWh · 100 {tr("fils", "فلس")}</span>'
-        f'<span class="bg-chip terra"><b>600+</b> kWh · 200 {tr("fils, support lost", "فلس، وبيروح الدعم")}</span>'
+        f'<span class="bg-chip terra"><b>&gt;600</b> kWh · 200 {tr("fils, support lost", "فلس، وبيروح الدعم")}</span>'
         '</div></div>')
 
 
@@ -791,9 +851,9 @@ def main():
                              key=f"note_{lang()}_{hid}",
                              help=tr("e.g. a car charge they plan, guests coming, a trip away",
                                      "مثلاً شحنة سيارة مخططة، ضيوف جايين، سفرة"))
-        run = st.button(tr("Run the agent", "شغّل الوكيل"), type="primary", use_container_width=True,
+        run = st.button(tr("Run the agent", "شغّل الوكيل"), type="primary", width="stretch",
                         icon=":material/play_arrow:")
-        if st.button(tr("Start over (fresh data)", "ابدأ من جديد (بيانات جديدة)"), use_container_width=True,
+        if st.button(tr("Start over (fresh data)", "ابدأ من جديد (بيانات جديدة)"), width="stretch",
                      icon=":material/restart_alt:"):
             keep = st.session_state.get("lang", "en")
             for k in list(st.session_state):
@@ -801,27 +861,48 @@ def main():
             st.session_state.lang = keep
             st.rerun()
 
+    # A decision applies only to the exact inputs that produced this proposal.
+    # The two translations of the built-in demo note express the same request.
+    case_note = db.DEMO_NOTE if hid == "DEMO-1" and note in (db.DEMO_NOTE, DEMO_NOTE_AR) else note
+    case = (choice, hid, as_of, form, reading.strip(), case_note,
+            getattr(photo, "file_id", None), getattr(voice, "file_id", None))
+    if run or st.session_state.get("case_inputs") != case:
+        changed = not run and st.session_state.get("result", {}).get("status") == "awaiting_approval"
+        for key in ("result", "agent", "approved_plan_id", "last_decision", "edit_note"):
+            st.session_state.pop(key, None)
+        st.session_state.case_inputs = case
+        if changed:
+            st.warning(tr("The inputs changed. Run the agent again to review a new plan.",
+                          "المدخلات تغيّرت. شغّل الوكيل من جديد عشان تراجع الخطة الجديدة."))
     if run:
         err = None
         if is_new:
-            err = create_new_household(conn, form)
+            if form["start_on"] != db.cycle_bounds(as_of, form["start_day"])[0]:
+                err = tr("Set the starting reading date to the first day of this billing cycle.",
+                         "اختار تاريخ قراءة البداية بأول يوم من دورة الفاتورة.")
+            else:
+                err = create_new_household(conn, form)
             if not err and not reading.strip() and photo is None and voice is None:
                 err = tr("Type today's meter reading, upload a photo of the meter, or record a voice note.",
                          "اكتب قراءة العداد اليوم، أو ارفع صورة العداد، أو سجّل رسالة صوتية.")
         if err:
-            st.session_state.update(result={"status": "error", "error": err, "steps": []}, agent=None, hid=hid)
+            st.session_state.update(result={"status": "error", "error": err, "steps": []}, agent=None, hid=hid,
+                                    approved_plan_id=None, last_decision=None)
         else:
             photo_path = save_upload(photo, "meter.png") if photo is not None else None
             audio_path = save_upload(voice, "voice_note.wav") if voice is not None else None
             agent = Agent(conn, as_of=as_of)
             with st.spinner(tr("The agent is working…", "الوكيل شغّال…")):
-                result = agent.run(hid, reading_kwh=reading or None, note=note or None, photo_path=photo_path,
-                                   audio_path=audio_path, lang=lang())
+                try:
+                    result = agent.run(hid, reading_kwh=reading or None, note=note or None, photo_path=photo_path,
+                                       audio_path=audio_path, lang=lang())
+                finally:
+                    # A typed reading can bypass both readers. Clean only our own temporary copies.
+                    for upload_path in (photo_path, audio_path):
+                        if upload_path:
+                            Path(upload_path).unlink(missing_ok=True)
             st.session_state.update(agent=agent, result=result, hid=hid, approved_plan_id=None, last_decision=None)
 
-    if not run and st.session_state.get("result") and st.session_state.get("hid") not in (None, hid):
-        for k in ("result", "agent", "approved_plan_id"):   # another household was picked: clear old results
-            st.session_state.pop(k, None)
     tab_agent, tab_dash = st.tabs([tr("Agent", "الوكيل"), tr("Dashboard", "لوحة الاستهلاك")])
     with tab_dash:
         show_dashboard(conn, hid, as_of)
@@ -858,11 +939,11 @@ def agent_view(conn):
                                                  "مثلاً: لا تقربوا على الصوبة، أمي مريضة"))
         c1, c2, c3 = st.columns(3)
         decision = None
-        if c1.button(tr("Approve", "موافقة"), type="primary", use_container_width=True, icon=":material/check:"):
+        if c1.button(tr("Approve", "موافقة"), type="primary", width="stretch", icon=":material/check:"):
             decision = "approved"
-        if c2.button(tr("Edit", "تعديل"), use_container_width=True, icon=":material/edit:"):
+        if c2.button(tr("Edit", "تعديل"), width="stretch", icon=":material/edit:"):
             decision = "edited"
-        if c3.button(tr("Reject", "رفض"), use_container_width=True, icon=":material/close:"):
+        if c3.button(tr("Reject", "رفض"), width="stretch", icon=":material/close:"):
             decision = "rejected"
         if decision == "edited" and not edit_note.strip():
             st.warning(tr("Type what to change first, then press Edit.", "اكتب شو بدك تغيّر أول، وبعدين اكبس تعديل."))
@@ -896,7 +977,7 @@ def agent_view(conn):
             st.success(msg or tr("Done.", "تم."))
 
     pid = st.session_state.get("approved_plan_id")
-    if pid and result["status"] != "awaiting_approval":
+    if pid and result["status"] == "done":
         st.subheader(tr("4 · Reminders and report", "4 · التذكيرات والتقرير"))
         topic = household_topic(conn, st.session_state.hid)
         if topic:
@@ -912,8 +993,8 @@ def agent_view(conn):
                                "أو امسح الرمز بتلفونك (وبتقدر تشترك فيه من تطبيق ntfy)."))
             else:
                 c1.warning(tr(f"The reminders could not be delivered just now (see the steps above). "
-                              f"Their channel is {url}; the plan is still logged.",
-                              f"ما قدرنا نوصّل التذكيرات هلّق (شوف الخطوات فوق). قناتها {url}، والخطة منسجلة."))
+                              f"Their channel is {url}. Check the action log before retrying.",
+                              f"ما قدرنا نوصّل التذكيرات هلّق (شوف الخطوات فوق). قناتها {url}. راجع سجل الإجراءات قبل إعادة المحاولة."))
             png = qr_png(url)
             if png:
                 c2.image(png, caption=tr("Scan to see the reminders", "امسح الرمز لتشوف التذكيرات"), width=160)
@@ -925,7 +1006,7 @@ def agent_view(conn):
             st.download_button(tr("Download end-of-cycle PDF report", "نزّل تقرير آخر الدورة (PDF، بالإنجليزي)"),
                                icon=":material/download:", data=rep["pdf"],
                                file_name=Path(rep["path"]).name, mime="application/pdf",
-                               type="primary", use_container_width=True)
+                               type="primary", width="stretch")
         else:
             st.warning(tr("Report not available: ", "التقرير مش متاح: ") + str(rep.get("error")))
 

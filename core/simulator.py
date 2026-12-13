@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 
 from core.options import LIMIT_KWH, SETPOINT_SAVING_PER_C, WATER_HEATER_KW, WATER_HEATER_MAX_SHARE
-from core.tariffs import emission_factor, ev_rate, price
+from core.tariffs import emission_factor, ev_rate, price, projected_kwh
 
 LIMITS = {"ev_shift_kwh": (0.0, 200.0), "water_heater_hours": (0.0, 6.0),
           "setpoint_delta_c": (0.0, 5.0), "weather_shift_c": (-10.0, 10.0)}
@@ -29,6 +29,8 @@ class SimulatorError(ValueError):
 
 
 def _num(name, value) -> float:
+    if isinstance(value, bool):
+        raise SimulatorError(f"{name} must be a number")
     try:
         v = float(value)
     except (TypeError, ValueError):
@@ -41,6 +43,8 @@ def _num(name, value) -> float:
 
 def ev_available_kwh(breakdown: dict, days_left: int, planned_ev_kwh: float = 0.0) -> float:
     """Car kWh still to be charged at home this cycle: the most that can be moved to a station."""
+    if days_left <= 0:
+        return 0.0
     return round(max(0.0, breakdown.get("ev", 0.0)) * max(0, days_left) + max(0.0, planned_ev_kwh or 0.0), 1)
 
 
@@ -52,11 +56,14 @@ def simulate(forecast: dict, breakdown: dict, *, ev_shift_kwh=0.0, water_heater_
     breakdown: kWh/day per appliance from core.options.appliance_breakdown.
     """
     try:
-        base_kwh = float(forecast["forecast_kwh"])
-        days = int(forecast["days_left"])
+        base_kwh = _num("forecast_kwh", forecast["forecast_kwh"])
+        used = _num("kwh_so_far", forecast.get("kwh_so_far", 0.0))
+        days = _num("days_left", forecast["days_left"])
+        if not days.is_integer() or days < 0 or not 0 <= used <= base_kwh:
+            raise ValueError
     except (KeyError, TypeError, ValueError):
         raise SimulatorError("Run the forecast first: forecast_kwh and days_left are needed") from None
-    days = max(0, days)
+    days = int(days)
     ev_shift = _num("ev_shift_kwh", ev_shift_kwh)
     wh_hours = _num("water_heater_hours", water_heater_hours)
     delta = _num("setpoint_delta_c", setpoint_delta_c)
@@ -69,23 +76,32 @@ def simulate(forecast: dict, breakdown: dict, *, ev_shift_kwh=0.0, water_heater_
     heat_w = heat * max(0.0, 1 - SETPOINT_SAVING_PER_C * shift)
     cool_w = cool * max(0.0, 1 + SETPOINT_SAVING_PER_C * shift)
     weather_kwh = (heat_w - heat + cool_w - cool) * days
-    baseline = max(0.0, base_kwh + weather_kwh)
+    # Keep precision until the last subtraction. Rounding 620.04 to 620 before
+    # moving 20 kWh would incorrectly restore the JD 2 credit.
+    baseline = max(used, round(base_kwh + weather_kwh, 10))
+    weather_kwh = baseline - base_kwh
 
-    ev_moved = min(ev_shift, ev_available_kwh(breakdown, days, forecast.get("planned_ev_kwh", 0.0)))
-    wh_cut = min(wh_hours * WATER_HEATER_KW, wh * WATER_HEATER_MAX_SHARE) * days
-    setpoint_cut = min(1.0, SETPOINT_SAVING_PER_C * delta) * (heat_w + cool_w) * days
+    # Allocate only future kWh, in the same order as the controls. Do not count
+    # impossible cuts toward either the CO2 figure or the station bill.
+    available = max(0.0, baseline - used)
+    ev_max = min(available, ev_available_kwh(breakdown, days, forecast.get("planned_ev_kwh", 0.0)))
+    ev_moved = min(ev_shift, ev_max)
+    wh_cut = min(wh_hours * WATER_HEATER_KW * days, wh * WATER_HEATER_MAX_SHARE * days,
+                 available - ev_moved)
+    setpoint_cut = min(SETPOINT_SAVING_PER_C * delta * (heat_w + cool_w) * days,
+                       available - ev_moved - wh_cut)
     real_cut = wh_cut + setpoint_cut
-    after = max(0.0, baseline - ev_moved - real_cut)
+    after = max(used, projected_kwh(max(0.0, round(baseline - ev_moved - real_cut, 10))))
 
+    baseline = projected_kwh(baseline)
     station_jd = round(ev_moved * ev_rate("off_peak", "public_station"), 2)
     bill_base, bill_after = price(baseline), price(after)
     return {
         "ok": True,
-        "baseline_kwh": round(baseline, 1), "forecast_kwh": round(base_kwh, 1),
+        "baseline_kwh": baseline, "forecast_kwh": projected_kwh(base_kwh),
         "weather_kwh": round(weather_kwh, 1),
-        "kwh_after": round(after, 1),
-        "ev_moved_kwh": round(ev_moved, 1), "ev_available_kwh": ev_available_kwh(
-            breakdown, days, forecast.get("planned_ev_kwh", 0.0)),
+        "kwh_after": after,
+        "ev_moved_kwh": round(ev_moved, 1), "ev_available_kwh": round(ev_max, 1),
         "water_heater_cut_kwh": round(wh_cut, 1), "setpoint_cut_kwh": round(setpoint_cut, 1),
         "real_cut_kwh": round(real_cut, 1),
         "bill_baseline_jd": bill_base["total_jd"], "bill_after_jd": bill_after["total_jd"],
@@ -96,5 +112,5 @@ def simulate(forecast: dict, breakdown: dict, *, ev_shift_kwh=0.0, water_heater_
         "keeps_support": bill_after["support_jd"] > 0,
         "support_jd": bill_after["support_jd"],
         "bracket": bill_after["bracket"],
-        "kwh_to_limit": round(after - limit_kwh, 1),
+        "kwh_to_limit": round(after - limit_kwh, 8),
     }

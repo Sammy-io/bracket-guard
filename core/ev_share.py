@@ -28,6 +28,8 @@ class EVShareError(ValueError):
 
 
 def _num(name, value) -> float:
+    if isinstance(value, bool):
+        raise EVShareError(f"{name} must be a number")
     try:
         v = float(value)
     except (TypeError, ValueError):
@@ -43,7 +45,7 @@ def ev_share(total_kwh, ev_kwh) -> dict:
     ev = _num("ev_kwh", ev_kwh)
     if ev > total:
         raise EVShareError("EV kWh can't be more than the whole meter's kWh")
-    house = total - ev
+    house = round(total - ev, 10)  # avoid floating-point drift at tariff boundaries
     with_ev, without_ev = price(total), price(house)
     ev_jd = round(with_ev["total_jd"] - without_ev["total_jd"], 2)
     support_lost = round(without_ev["support_jd"] - with_ev["support_jd"], 2)
@@ -82,11 +84,12 @@ def for_household(household: dict, forecast: dict, month: int | None = None) -> 
         breakdown, estimated = appliance_breakdown(household.get("profile"), float(forecast["daily_rate"]),
                                                    int(month or 12), True)
         ev_cycle = ev_kwh_for_cycle(breakdown["ev"], days, forecast.get("planned_ev_kwh", 0.0))
+        capped = ev_cycle > float(forecast["forecast_kwh"])
         ev_cycle = min(ev_cycle, float(forecast["forecast_kwh"]))
         out = ev_share(forecast["forecast_kwh"], ev_cycle)
     except (KeyError, TypeError, ValueError) as exc:
         return {"ok": False, "applies": True, "error": f"Can't estimate the car's share: {exc}"}
-    out.update(ok=True, applies=True, estimated_from="household profile" if not estimated else
+    out.update(ok=True, applies=True, capped_at_meter=capped, estimated_from="household profile" if not estimated else
                "rule of thumb (20% of daily use); ask the household how often they charge",
                ev_kwh_per_day=round(breakdown["ev"], 2), cycle_days=days,
                planned_ev_kwh=round(float(forecast.get("planned_ev_kwh") or 0.0), 1),

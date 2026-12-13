@@ -22,6 +22,8 @@ import sqlite3
 from collections import defaultdict
 from pathlib import Path
 
+from core.tariffs import projected_kwh
+
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = ROOT / "bracket_guard.db"          # gitignored (*.db)
 HOUSEHOLDS_CSV = ROOT / "data" / "households.csv"
@@ -327,7 +329,7 @@ def cycle_usage(conn, household_id: str, as_of=None) -> dict:
         "baseline_on": base_day.isoformat(),
         "latest_kwh": latest["reading_kwh"],
         "latest_on": latest_day.isoformat(),
-        "kwh_so_far": round(latest["reading_kwh"] - base_kwh, 1),
+        "kwh_so_far": projected_kwh(round(latest["reading_kwh"] - base_kwh, 10)),
         "days_elapsed": days_elapsed,
         "days_left": (end - latest_day).days,
         "previous_daily_rate": previous_daily_rate,

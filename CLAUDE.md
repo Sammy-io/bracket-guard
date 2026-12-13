@@ -4,7 +4,7 @@ Every Claude working in this repo reads this file first, then `docs/STATUS.md`.
 **Deadline: Tue 15 Dec 2026, 23:59 Amman time.** Nothing is accepted late. Aim to submit on **Mon 14 Dec**.
 
 ## What we're building (one paragraph)
-An AI agent for Jordanian households on the subsidized electricity tariff (50 / 100 / 200 fils per kWh at 300 / 600 kWh, plus a JD 2 monthly support that is lost above 600). The household sends a meter reading (photo or typed). The agent stores it, forecasts the end-of-cycle kWh using live weather, prices the forecast against the brackets, and if the home will cross 600 kWh it builds the cheapest plan to stay under (move an EV charge to a public station off-peak, fewer water-heater hours, milder heater/AC setpoint, reminders to switch things off). It asks the head of the household to **Approve / Edit / Reject**, and only after approval sends reminders, logs the plan, and at cycle end produces a report (kWh, JD, kg CO2 saved).
+An AI agent for Jordanian households on the subsidized electricity tariff (50 / 100 / 200 fils per kWh at 300 / 600 kWh, plus a JD 2 monthly support that is lost above 600). The household sends a meter reading (photo or typed). The agent stores it, forecasts the end-of-cycle kWh using live weather, prices the forecast against the brackets, and if the home will cross 600 kWh it builds the plan that changes least at home while staying under (move an EV charge to a public station off-peak, fewer water-heater hours, milder heater/AC setpoint, reminders to switch things off). It asks the head of the household to **Approve / Edit / Reject**, and only after approval sends reminders, logs the plan, and at cycle end produces a report (kWh, JD, kg CO2 saved).
 
 ## Hard rules (breaking these = exclusion or lost points)
 1. **Real tools only.** Every tool makes a real call (live Open-Meteo API, real vision model, real SQLite, real messaging). Never return hard-coded "fake" results. Synthetic *data* is fine; fake *tools* are not.
@@ -65,7 +65,7 @@ docs/
 - Checks: 600 kWh → JD 43.00 · 611 → 47.20 · 619 → 48.80 · 711 → 67.20.
 - EV time-of-use (JD/kWh): home 0.108 / 0.118 / 0.160 · public stations 0.103 / 0.113 / 0.133. Off-peak 05:00–14:00, partial 14:00–17:00 and 23:00–05:00, peak 17:00–23:00. No time-of-use on the normal house meter.
 - Emission factor: 0.435 kg CO2/kWh. Count CO2 only for real cuts; charging moved elsewhere saves money, not energy.
-- Forecast v1 (keep it explainable): `forecast = kwh_so_far + daily_rate × days_left × weather_factor + planned_ev_kwh`. `weather_factor` = forecast heating+cooling degree-days ÷ degree-days so far this cycle (bases 18 °C and 24 °C), clamped to 0.7–1.4. Range = ±10%.
+- Forecast v1 (keep it explainable): `forecast = kwh_so_far + daily_rate × days_left × weather_factor + planned_ev_kwh`. `weather_factor` = forecast heating+cooling degree-days ÷ degree-days so far this cycle (bases 18 °C and 24 °C), clamped to 0.7–1.4, and softened in the first 14 days: `1 + (factor − 1) × days_elapsed / 14`. Range = ±10%.
 
 ## Demo case (README: "try this first")
 Household **DEMO-1** (fictional): 4 people, BYD Dolphin charged at home. Jul 680, Aug 711, Sep 625, Oct 611 kWh. Meter 18,420 on 1 Nov, 18,936 on 26 Nov, next reading 1 Dec → 516 kWh in 25 days → forecast ≈ 619 kWh → crosses 600 by ~19 kWh, costing JD 5.80 more → plan: one 20 kWh charge at a public station before 2 pm (saves ≈ JD 3.84) or real cuts of 19 kWh (saves JD 5.80, 8.3 kg CO2) → Approve → reminders → report.

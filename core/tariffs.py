@@ -39,6 +39,19 @@ def _as_kwh(kwh) -> float:
     return value
 
 
+def projected_kwh(kwh: float) -> float:
+    """Keep extra precision when rounding to tenths would hide a tier crossing.
+
+    For example 600.04 stays 600.04 in the planner, dashboard and report.
+    Metered values passed directly to price() retain their original precision.
+    """
+    value = _as_kwh(kwh)
+    rounded = round(value, 1)
+    if rounded < value and (support_jd(rounded) != support_jd(value) or bracket(rounded) != bracket(value)):
+        return value
+    return rounded
+
+
 def energy_jd(kwh) -> float:
     """Progressive energy charge before support."""
     kwh = _as_kwh(kwh)

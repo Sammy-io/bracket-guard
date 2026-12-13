@@ -1,7 +1,7 @@
 """Build step 4: core/forecast.py."""
 import pytest
 
-from core.forecast import ForecastError, forecast_cycle, weather_factor
+from core.forecast import ForecastError, forecast_cycle, soften_early, weather_factor
 from core.tariffs import cost_of_crossing
 
 
@@ -17,10 +17,33 @@ def test_demo1_forecast_without_weather():
 
 def test_formula_with_weather_and_ev():
     # 10 dd/day so far, 12 dd/day forecast -> factor 1.2
-    f = forecast_cycle(300, 10, 20, past_degree_days=100, forecast_degree_days=84,
+    f = forecast_cycle(450, 15, 15, past_degree_days=150, forecast_degree_days=84,
                        forecast_days=7, planned_ev_kwh=20)
     assert f["weather_factor"] == pytest.approx(1.2)
-    assert f["forecast_kwh"] == pytest.approx(300 + 30 * 20 * 1.2 + 20)
+    assert f["forecast_kwh"] == pytest.approx(450 + 30 * 15 * 1.2 + 20)
+
+
+@pytest.mark.parametrize("days, expected", [(0, 1.0), (4, 1.114), (7, 1.2), (14, 1.4), (25, 1.4)])
+def test_weather_factor_is_softened_early_in_the_cycle(days, expected):
+    assert soften_early(1.4, days) == pytest.approx(expected)
+    assert soften_early(1.0, days) == 1.0
+
+
+def test_four_mild_days_then_cold_no_longer_explodes():
+    # README case: 90 kWh in 4 days, much colder ahead. Was 940 kWh with the full 1.4 factor.
+    f = forecast_cycle(90, 4, 27, past_degree_days=4, forecast_degree_days=160, forecast_days=16)
+    assert f["weather_factor"] == 1.114 and f["forecast_kwh"] == pytest.approx(766.8, abs=0.1)
+
+
+def test_demo1_is_unchanged_by_the_softening():
+    f = forecast_cycle(516, 25, 5, past_degree_days=60.5, forecast_degree_days=10.0, forecast_days=5,
+                       planned_ev_kwh=20)
+    assert f["weather_factor"] == 0.826 and f["forecast_kwh"] == pytest.approx(621.2, abs=0.05)
+
+
+def test_planned_charge_after_the_cycle_ended_is_not_counted():
+    f = forecast_cycle(590, 30, 0, planned_ev_kwh=20)
+    assert f["forecast_kwh"] == 590 and f["planned_ev_kwh"] == 0
 
 
 @pytest.mark.parametrize("past, future, expected", [

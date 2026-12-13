@@ -45,6 +45,9 @@ class ToolContext:
     vision_client: Any = None
     avoid: dict = field(default_factory=dict)          # household -> kinds the household said not to touch (Edit)
     reading_error: dict = field(default_factory=dict)  # household -> why its new reading was not stored
+    push_attempts: set = field(default_factory=set)   # (plan id, title, body), including unknown delivery
+    active_household: str | None = None
+    current_plan_id: int | None = None    # remains bound while this run executes an approval
     figures: set = field(default_factory=set)        # every number a tool returned (hard rule 5)
 
 
@@ -157,15 +160,23 @@ def t_get_household(ctx, household_id):
             "today": ctx.as_of.isoformat()}
 
 
+def _invalidate_reading(ctx, household_id):
+    # Even a rejected input makes a previously calculated plan unsafe to use.
+    for table in (ctx.usage, ctx.weather, ctx.forecast, ctx.options):
+        table.pop(household_id, None)
+    ctx.current_plan_id = ctx.awaiting_plan_id = None
+    ctx.figures.clear()
+    ctx.reading_error[household_id] = "the new reading still needs to be stored"
+
+
 def t_record_reading(ctx, household_id, reading_kwh, read_on=None):
+    _invalidate_reading(ctx, household_id)
     res = db.add_reading(ctx.conn, household_id, reading_kwh, read_on or ctx.as_of, source="typed")
     if not res.get("ok"):
         ctx.reading_error[household_id] = res.get("error", "")
         res["next"] = "Do not forecast with old data. Tell the household why and how to send the reading again."
     else:
         ctx.reading_error.pop(household_id, None)
-        for table in (ctx.usage, ctx.weather, ctx.forecast, ctx.options):
-            table.pop(household_id, None)   # new reading: earlier numbers are stale
     return res
 
 
@@ -174,12 +185,13 @@ def t_read_voice_note(ctx, household_id, audio_path):
         return {"ok": False, "error": "Unknown voice note. Use the audio path given in the household's message."}
     if audio_path in ctx.voice_results:   # the recording is deleted after one listen: same answer again
         return ctx.voice_results[audio_path]
+    _invalidate_reading(ctx, household_id)
     res = voice_reader.read_voice(audio_path, client=ctx.vision_client)
     ctx.voice_results[audio_path] = res
     if not res.get("ok"):          # the household meant to give us something: don't plan from old data
         ctx.reading_error[household_id] = res.get("error", "the voice note could not be understood")
         res["next"] = "Do not forecast with old data. Ask them to record again or type it, then stop."
-    else:
+    elif res.get("reading_kwh") is None:  # a note-only recording needs no new reading
         ctx.reading_error.pop(household_id, None)
     return res
 
@@ -187,12 +199,12 @@ def t_read_voice_note(ctx, household_id, audio_path):
 def t_read_meter_photo(ctx, household_id, photo_path):
     if photo_path not in ctx.photos:
         return {"ok": False, "error": "Unknown photo. Use the photo path given in the household's message."}
+    _invalidate_reading(ctx, household_id)
     res = meter_reader.read_meter(photo_path, client=ctx.vision_client)
     if not res.get("ok"):          # same rule as a refused typed reading: never plan from old data
         ctx.reading_error[household_id] = res.get("error", "the photo could not be read")
         res["next"] = "Do not forecast with old data. Ask for a clearer photo or the typed number, then stop."
-    else:
-        ctx.reading_error.pop(household_id, None)
+    # A recognized photo reading still needs to pass record_reading.
     return res
 
 
@@ -202,7 +214,11 @@ def t_get_cycle_usage(ctx, household_id):
                 + ctx.reading_error[household_id] + ") Ask them to check it and send it again; "
                 "do not forecast or propose a plan from old data."}
     res = db.cycle_usage(ctx.conn, household_id, as_of=ctx.as_of)
+    if household_id in ctx.usage and ctx.usage[household_id] != res:
+        # Another channel may have recorded a reading while this run was open.
+        _invalidate_reading(ctx, household_id)
     if res.get("ok"):
+        ctx.reading_error.pop(household_id, None)
         ctx.usage[household_id] = res
     return res
 
@@ -240,6 +256,10 @@ def t_forecast(ctx, household_id, planned_ev_kwh=0.0):
     if (miss := _need(ctx, ctx.usage, household_id, "get_cycle_usage")):
         return miss
     u = ctx.usage[household_id]
+    ctx.current_plan_id = ctx.awaiting_plan_id = None
+    # Even a failed reforecast must not leave an old option available to propose.
+    ctx.options.pop(household_id, None)
+    ctx.forecast.pop(household_id, None)
     w = ctx.weather.get(household_id)
     try:
         f = forecast_cycle(
@@ -252,6 +272,7 @@ def t_forecast(ctx, household_id, planned_ev_kwh=0.0):
     except ForecastError as exc:
         return {"ok": False, "error": str(exc)}
     f.update(ok=True, household_id=household_id, cycle_end=u["cycle_end"],
+             weather_source=w.get("source", "unspecified") if f["weather_used"] else "no adjustment",
              bill_jd=price(f["forecast_kwh"])["total_jd"],
              extra_jd_over_600=cost_of_crossing(f["forecast_kwh"]),
              crosses_600=f["forecast_kwh"] > 600, range_crosses_600=f["high"] > 600,
@@ -290,7 +311,8 @@ def t_options(ctx, household_id, avoid=None):
     try:
         res = build_options(f["forecast_kwh"], f["days_left"], profile=h["profile"],
                             daily_rate=f["daily_rate"], has_ev=h["has_ev"], protected=protected,
-                            month=ctx.as_of.month, planned_ev_kwh=f.get("planned_ev_kwh", 0.0))
+                            month=ctx.as_of.month, planned_ev_kwh=f.get("planned_ev_kwh", 0.0),
+                            kwh_so_far=f["kwh_so_far"])
     except OptionsError as exc:
         return {"ok": False, "error": str(exc)}
     ctx.options[household_id] = res
@@ -386,13 +408,34 @@ def t_propose(ctx, household_id, plan_rank, message):
     plan = {**plans[plan_rank], "message": message}
     res = db.create_plan(ctx.conn, household_id, u["cycle_start"], ctx.forecast[household_id], [plan])
     if res.get("ok"):
-        ctx.awaiting_plan_id = res["plan_id"]
+        ctx.current_plan_id = ctx.awaiting_plan_id = res["plan_id"]
         res["next"] = "Waiting for the head of household to Approve / Edit / Reject. Do not call any action tool."
     return res
 
 
 def _gate(ctx, approved_plan_id) -> dict:
-    return db.require_approved_plan(ctx.conn, approved_plan_id)   # raises ApprovalError
+    if (isinstance(approved_plan_id, bool) or approved_plan_id != ctx.current_plan_id
+            or ctx.current_plan_id is None):
+        raise db.ApprovalError("This plan does not belong to the current run.")
+    plan = db.require_approved_plan(ctx.conn, approved_plan_id)
+    hid = plan["household_id"]
+    if ctx.active_household is not None and hid != ctx.active_household:
+        raise db.ApprovalError("This approval belongs to a different household.")
+    if hid in ctx.reading_error or ctx.usage.get(hid) != db.cycle_usage(ctx.conn, hid, ctx.as_of):
+        raise db.ApprovalError("Meter data changed. Run a new forecast before approving.")
+    return plan
+
+
+def _notify_once(ctx, plan, body, title):
+    topic = _household_topic(ctx, plan["household_id"])
+    key = (plan["id"], title, body)
+    if key in ctx.push_attempts:
+        raise db.ApprovalError("This notification was already attempted. Check the action log.")
+    ctx.push_attempts.add(key)  # a timeout can occur after the receiver accepted the push
+    try:
+        return ctx.notifier(topic, body, title=title)
+    except Exception:
+        return {"ok": False, "error": "Could not confirm delivery. Check the receiver before retrying."}
 
 
 def t_send_reminder(ctx, approved_plan_id, text, when=None):
@@ -402,7 +445,7 @@ def t_send_reminder(ctx, approved_plan_id, text, when=None):
         return {"ok": False, "error": f"Reminder has numbers that no tool returned: {', '.join(bad)}. "
                 "Copy figures exactly from the tool results or leave them out."}
     body = f"{text} ({when})" if when else text
-    sent = ctx.notifier(_household_topic(ctx, plan["household_id"]), body,
+    sent = _notify_once(ctx, plan, body,
                         title="تذكير من Bracket Guard" if ctx.lang == "ar" else "Bracket Guard reminder")
     db.log_action(ctx.conn, plan["id"], "send_reminder", {"text": text, "when": when, "delivery": sent},
                   status="done" if sent.get("ok") else "failed")
@@ -411,18 +454,23 @@ def t_send_reminder(ctx, approved_plan_id, text, when=None):
 
 def t_schedule_device(ctx, approved_plan_id, device, schedule):
     plan = _gate(ctx, approved_plan_id)
-    sent = ctx.notifier(_household_topic(ctx, plan["household_id"]),
+    sent = _notify_once(ctx, plan,
                         f"جدول جديد ({device}): {schedule}" if ctx.lang == "ar" else
                         f"New schedule for the {device}: {schedule}",
                         title="جدول من Bracket Guard" if ctx.lang == "ar" else "Bracket Guard schedule")
     a = db.log_action(ctx.conn, plan["id"], "schedule_device",
-                      {"device": device, "schedule": schedule, "delivery": sent})
+                      {"device": device, "schedule": schedule, "delivery": sent},
+                      status="done" if sent.get("ok") else "failed")
     return {"ok": True, "action_id": a["action_id"], "notified": sent.get("ok", False),
-            "note": "Schedule recorded and the household notified; no smart plug is connected."}
+            "note": ("Schedule recorded and notification sent. No smart plug is connected." if sent.get("ok")
+                     else "Schedule recorded. Notification failed. No smart plug is connected.")}
 
 
 def t_log_plan(ctx, approved_plan_id):
     plan = _gate(ctx, approved_plan_id)
+    for action in db.get_actions(ctx.conn, plan["id"]):
+        if action["kind"] == "log_plan":
+            return {"ok": True, "action_id": action["id"], "plan_id": plan["id"]}
     a = db.log_action(ctx.conn, plan["id"], "log_plan",
                       {"actions": [x["title"] for x in plan["options"][0]["actions"]],
                        "kwh_after": plan["options"][0]["kwh_after"], "saved_jd": plan["options"][0]["saved_jd"]})
@@ -446,6 +494,8 @@ def dispatch(ctx: ToolContext, name: str, args: dict) -> dict:
         return {"ok": False, "error": f"Unknown tool '{name}'."}
     if not isinstance(args, dict):
         return {"ok": False, "error": "Tool input must be an object."}
+    if ctx.active_household is not None and args.get("household_id", ctx.active_household) != ctx.active_household:
+        return {"ok": False, "error": "REFUSED: this run is restricted to the selected household."}
     if name in ACTION_TOOLS and ctx.awaiting_plan_id is not None:
         # belt and braces: even a valid id is refused while a decision is pending
         plan = db.get_plan(ctx.conn, ctx.awaiting_plan_id)

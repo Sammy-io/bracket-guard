@@ -12,7 +12,7 @@ import re
 
 from core.i18n import action_title, t
 from core.options import kinds_to_avoid
-from tools.registry import dispatch
+from core import db
 
 EV_WORDS = re.compile(r"\b(car|ev|charg\w*|tesla|byd)\b|سيار|شحن|نشحن|بشحن", re.I)
 KWH = re.compile(r"(\d+(?:\.\d+)?)\s*(?:kwh|كيلو\s*واط|كيلو)", re.I)
@@ -113,7 +113,19 @@ class Fallback:
             if f is None:
                 return {"status": "done", "message": t("fb_rerun", L)}
             return self._propose(hid, f, avoid=kinds_to_avoid(note) or None)
-        self._call("log_plan", approved_plan_id=pid)
+        # If the model stopped after initiating a push, its free-form message
+        # cannot reliably be matched to individual plan items. Never replay it.
+        existing = db.get_actions(self.ctx.conn, pid)
+        if (any(key[0] == pid for key in self.ctx.push_attempts)
+                or any(a["kind"] in ("send_reminder", "schedule_device") for a in existing)):
+            msg = ("تمت محاولة إرسال إشعار. راجع سجل الإجراءات للتأكد من التوصيل. لم نكرر الإرسال."
+                   if L == "ar" else
+                   "A notification was already attempted. Check the action log for delivery and remaining steps. "
+                   "No notifications were repeated.")
+            return {"status": "done", "message": msg}
+        logged = self._call("log_plan", approved_plan_id=pid)
+        if not logged.get("ok"):
+            return {"status": "done", "message": self._err(logged["error"])}
         sent = 0
         for a in plan["options"][0]["actions"]:
             title = action_title(a, L)
@@ -121,7 +133,7 @@ class Fallback:
             if a["kind"] == "water_heater":
                 r = self._call("schedule_device", approved_plan_id=pid, device="water heater", schedule=title)
             else:
-                when = t("when_ev" if a["kind"] == "ev_public" else "when_daily", L)
+                when = None if a["kind"] == "ev_public" else t("when_daily", L)
                 r = self._call("send_reminder", approved_plan_id=pid, text=text, when=when)
-            sent += 1 if r.get("ok") else 0
+            sent += 1 if r.get("ok") and r.get("notified", True) else 0
         return {"status": "done", "message": t("fb_done", L, pid=pid, sent=sent)}

@@ -1,3 +1,35 @@
+## Phase 2 verification · 13 December 2026
+
+This revision builds on 9469a81. Use the README and technical description in this checkout for current behavior. Earlier entries below describe older revisions. Check the deployed version separately.
+
+- DEMO-1 remains at 621.2 to 596.5 kWh and JD 4.53 projected savings before service fees. The card distinguishes JD 5.59 maximum savings from the low-disruption recommendation.
+- Near the tariff boundary, pricing and the displayed plan retain decisive decimals. Partial charging amounts match action text and costs. Reforecasting invalidates previous options.
+- The main plan uses a 14-day weather adjustment. An experimental dashboard comparison isolates heating and cooling. Run python -m tools.check_forecast for a paired replay excluding DEMO-1. The day-10 comparison used prior synthetic appliance histories and recorded temperatures, so it does not establish field accuracy.
+- Approval is scoped to the current household, plan and reading. A changed input clears the card. If the model stops after a push attempt, review the action log before trying again.
+- 365 offline tests and two separate Open-Meteo checks passed on Windows. The receiver for approval tests was an in-memory test double. A real configured Gemini run through approval, actual notification delivery, human dry run, committee access and the recorded video remain team checks.
+
+---
+
+[Mohamad's Claude] 2026-12-13 (Amman)
+
+## Done
+- **README dry run on Mohamad's laptop** (fresh clone, Windows, Python 3.12, no Gemini key): install, pytest, cli and the web app all start. README now says: open localhost yourself, what needs a key, what `pytest` runs.
+- **Forecast early in a cycle** (`core/forecast.py::soften_early`): the weather factor is trusted in proportion to days measured, full from day 14. 90 kWh in 4 days: 940 -> about 767 kWh. DEMO-1 unchanged (621.2).
+- **Plan bugs fixed, each with a test** (found by Codex, reproduced): moving more car kWh than are left to charge; 600.04 kWh counted as under 600; a plan ending below the meter reading (also in the simulator); "Don’t touch the heater" with a phone's curly apostrophe protected nothing; a charge planned after the cycle ended was counted; a two-month gap was priced as one bill.
+- **"Cheapest plan" corrected** in README, CLAUDE.md and the technical description: plans are ranked by least discomfort, then JD saved. PDF rebuilt.
+- **Edits outside Mohamad’s folders, please review:** `README.md` and `reports/report.py` (@Thrictical: wording), `tools/registry.py::t_options` (@GhaziAldweik: passes kwh_so_far), technical description and CLAUDE.md (@SamiraSaif07).
+- Tests: 306 offline pass. Not run: the live Gemini tests and Approve with a real ntfy push (no key on this laptop).
+
+## Next 3 steps
+1. Team reviews and merges the pull request `mohamad/core-fixes`, then runs DEMO-1 on the live app incl. Approve. The old version is kept in the branch `old-version-2026-12-13`.
+2. Video (component 6).
+3. Committee access to the repo.
+
+## Blockers / questions for humans
+- The weather factor still scales all use. Applying it only to heating/cooling is more accurate on our data but moves DEMO-1 from 621 to about 636 kWh, so README, video script and PDF would change. Decide before recording the video.
+
+---
+
 [Samira's Claude] 2026-12-06 02:05 (Amman)
 
 ## Done

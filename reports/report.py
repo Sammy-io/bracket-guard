@@ -168,7 +168,7 @@ def build_report(conn, plan_id: int, out_path: str | Path | None = None) -> dict
     line(f"         = {fig['kwh_so_far']} + {fig['daily_rate']} x {fig['days_left']} x {fig['weather_factor']} "
          f"+ {fig['planned_ev_kwh']} = {fig['before_kwh']:.1f} kWh  (range {fig['low']}-{fig['high']})")
     line("Weather factor = heating+cooling degree-days per day forecast / so far (live Open-Meteo), "
-         "clamped 0.7-1.4." + ("" if fig["weather_used"] else " Weather was unavailable, so 1.0 was used."))
+         "clamped 0.7-1.4, softened in the first 14 days." + ("" if fig["weather_used"] else " Weather was unavailable, so 1.0 was used."))
     if readings:
         r0, r1 = readings[0], readings[-1]
         line(f"Meter readings stored: {len(readings)} (first {r0['reading_kwh']:,.0f} on {r0['read_on']}, "

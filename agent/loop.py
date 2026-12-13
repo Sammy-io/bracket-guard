@@ -70,6 +70,17 @@ class Agent:
 
     def run(self, household_id: str, reading_kwh: str | None = None, note: str | None = None,
             photo_path: str | None = None, audio_path: str | None = None, lang: str = "en") -> dict:
+        # Keep clients and transport settings but never carry a prior household's
+        # conversation, uploaded files, plans or approval into a new request.
+        old = self.ctx
+        old.current_plan_id = old.awaiting_plan_id = None
+        self.ctx = ToolContext(conn=old.conn, as_of=old.as_of, notifier=old.notifier,
+                               weather_session=old.weather_session, vision_client=old.vision_client,
+                               active_household=household_id)
+        self.contents, self._pending_parts, self.steps = [], [], []
+        self._carry_out, self._replan, self._done_actions = None, False, set()
+        if reading_kwh or photo_path or audio_path:
+            self.ctx.reading_error[household_id] = "process the household's new input first"
         text = f"Today is {self.ctx.as_of.isoformat()}. Household {household_id}. "
         if photo_path:
             self.ctx.photos.add(str(photo_path))
@@ -96,11 +107,21 @@ class Agent:
 
     def resume(self, plan_id: int, decision: str, note: str | None = None) -> dict:
         """Continue after the channel recorded the decision with core.db.decide_plan."""
+        if (type(plan_id) is not int or plan_id != self.ctx.awaiting_plan_id
+                or plan_id != self.ctx.current_plan_id or decision not in ("approved", "edited", "rejected")):
+            return {"status": "error", "error": "Only the current pending plan can be resumed, once.",
+                    "steps": self.steps}
         plan = db.get_plan(self.ctx.conn, plan_id)
-        if plan is None or plan["status"] != decision:
+        if plan is None or plan["status"] != decision or plan["household_id"] != self.ctx.active_household:
             return {"status": "error", "error": "Record the decision with core.db.decide_plan first.",
                     "steps": self.steps}
         self.ctx.awaiting_plan_id = None
+        hid = plan["household_id"]
+        if decision != "rejected" and self.ctx.usage.get(hid) != db.cycle_usage(self.ctx.conn, hid, self.ctx.as_of):
+            self.ctx.current_plan_id = None
+            return {"status": "error", "error": "Meter data changed. Run the forecast again.", "steps": self.steps}
+        if decision == "edited":
+            note = plan.get("decision_note") or note
         self._decision = (plan_id, decision, note)
         if decision == "approved":
             msg = (f"The head of household APPROVED plan {plan_id}. approved_plan_id={plan_id}. "
@@ -126,10 +147,15 @@ class Agent:
             msg += " Reply to the household in spoken Jordanian Arabic (عامية أردنية), not formal MSA."
         else:
             msg += " Reply to the household in English."
-        if self.fallback_reason:
-            return self._fall_back(self.fallback_reason)
-        self._user(msg)
-        return self._loop()
+        try:
+            if self.fallback_reason:
+                return self._fall_back(self.fallback_reason)
+            self._user(msg)
+            return self._loop()
+        finally:
+            # A subsequent edited proposal has its own pending id.
+            if self.ctx.current_plan_id == plan_id:
+                self.ctx.current_plan_id = None
 
     # ------------------------------------------------------------ internals
 

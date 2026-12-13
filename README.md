@@ -1,118 +1,99 @@
-# Bracket Guard ⚡ — keep a Jordanian home under 600 kWh
+# Bracket Guard
 
-**Live app: https://emerald-bracket-guard.streamlit.app/** (no sign-in, nothing to install)
+**Emerald Energy · RoboCraft 2.0.0 · Phase 2 · Energy**
 
-Team Emerald Energy · RoboCraft 2.0.0, Phase 2 · Energy track
+[Open the public demo](https://emerald-bracket-guard.streamlit.app/) · [Technical description](docs/technical-description.pdf) · [Data sources](data/README.md)
 
-Households on Jordan's subsidized electricity tariff pay 50 / 100 / 200 fils per kWh at 300 / 600 kWh and
-lose their JD 2 monthly support above 600 kWh. Bracket Guard is an AI agent that takes a meter reading
-(typed or a photo), forecasts the end of the billing month with live Amman weather, prices it on the real
-tariff and, if the home will cross 600 kWh, proposes the plan that changes least at home while staying under, and shows what it saves. **Nothing happens until
-the head of household presses Approve**; then it sends real reminders (ntfy.sh push) and produces an
-end-of-cycle PDF report (kWh, JD and kg CO2 saved).
+The public deployment may be on an earlier revision. Run this checkout locally to see the changes described below. The [code repository](https://github.com/SamiraSaif07/bracket-guard) is private. Ask the owner for access before cloning.
 
-## Try this first: DEMO-1 (2 minutes, in the live app)
-1. Open the live app. The household list already shows **DEMO-1** (fictional: 4 people, BYD Dolphin charged
-   at home; bills Jul 680, Aug 711, Sep 625, Oct 611 kWh). "Today" is 26 Nov 2026. The meter read 18,420 on
-   1 Nov and 18,936 on 26 Nov. The note says they plan a 20 kWh car charge on 28 Nov.
-2. Press **Run the agent**. Watch each step with its calculation: 516 kWh used in 25 days → live weather for
-   Amman → forecast ≈ **621 kWh** (JD ≈ 49.24, about JD 6.24 more than at 600) → plans priced on the tariff.
-3. The **approval card** shows the proposed plan: charge the car once at a public station before 2 pm (off-peak,
-   103 fils/kWh) plus switch-off reminders → ≈ **596 kWh**, saves ≈ **JD 4.53** and 2 kg CO2.
-   (Exact figures move a little with the real weather.)
-4. Press **Approve**. The plan is logged, reminders are pushed live to an ntfy.sh link (open it or scan the QR
-   code with your phone), and **Download end-of-cycle PDF report** appears.
-5. Try **Edit** (e.g. "don't touch the heater") or **Reject** (nothing is sent) on another run.
-6. Open the **📊 Dashboard** tab: this cycle's kWh against the 300 and 600 kWh lines (measured, forecast with its
-   range, and with the plan), the bill and kWh before vs after the plan, 12 months of history, and the
-   **car's share of the meter**: for DEMO-1 the car is about a quarter of the kWh but about 40% of the bill,
-   because its kWh land in the 200-fils block and cost the JD 2 support. This share is an *estimate* from the
-   household's charging profile (one house meter can't separate the car), shown with its formula.
-7. At the bottom of the Dashboard, the **What if…?** simulator: move the sliders (car kWh charged at a public
-   station off-peak, water-heater hours less, heater/AC milder by °C, coming weather warmer/colder) and the
-   end-of-cycle kWh, the exact bracket bill, JD saved, kg CO2 avoided and a "stays under 600 kWh / keeps the
-   JD 2 support" badge update instantly. Pure `core/` math, no AI call, in English and Arabic. For DEMO-1
-   before running the agent (no weather): 619.2 kWh, JD 48.84, over 600; car slider to 20 kWh → 599.2 kWh,
-   under 600 (JD 42.92), saves JD 3.86 after JD 2.06 of station charging.
+For Jordanian households on the subsidized residential tariff, crossing 600 kWh means 200 fils per additional kWh and loss of the JD 2 monthly credit. Bracket Guard forecasts the cycle, offers a **low-disruption plan**, then waits for a person to approve, edit or reject it. The dashboard compares scenarios. Electricity charges and savings are estimates. Use fictional inputs only. Gemini processes inputs when enabled, and approved reminders go to a public ntfy topic accessible to anyone who knows the link.
 
-## العربية and voice notes
-Choose **العربية** at the top of the sidebar: the whole app switches to Jordanian Arabic with a right-to-left
-layout (buttons **موافقة / تعديل / رفض**), and the agent writes its messages and reminders in Arabic. Under the
-reading you can also **record a voice note** (e.g. «العداد 18936، وبدنا نشحن السيارة 20 كيلو»): Gemini turns it
-into a reading and/or a note, and the number then goes through exactly the same checks as a typed reading.
-Every number is still computed in `core/`; the numbers check also reads Arabic-Indic digits. The PDF report
-stays in English.
+## Try DEMO-1 first
 
-## Your own case (unseen input)
-Pick **➕ New household** at the bottom of the list: name, people, electric car yes/no, billing-cycle start
-day, the meter reading at the start of the cycle, anything never to touch; then today's reading or a meter
-photo, and an optional note. Example: 5 people, EV yes, start 12000 on 1 Dec, today 5 Dec reading 12090.
+1. Leave DEMO-1 selected with **Today** set to 26 November 2026. Leave the optional reading empty and keep the note about an **extra** 20 kWh charge on 28 November. The database already has 18,420 on 1 November and 18,936 on 26 November.
+2. Press **Run the agent**. Look for 516 kWh in 25 days and 5 days left. This is a **historical replay**. The app requests temperatures for the case dates from Open-Meteo. Check the source in the weather step. The household is fictional.
+3. At a weather factor of 0.826, expect **621.2 kWh**, JD 49.24 and JD 6.24 above the cost at 600. With other weather, read the values on the card. Rank 1 prioritizes the lowest discomfort score among plans reaching 600 or less, then higher net JD saved. If none reach 600, the planner minimizes projected meter use and shows the shortfall.
+4. **Pause at Approval needed.** In the example, moving one 20 kWh charge to a public station between 05:00 and 14:00 and switching off idle loads brings the meter to **596.5 kWh**. JD 49.24 − JD 42.65 − JD 2.06 in station energy = **JD 4.53** projected saving before any service fee. A more disruptive combination saves JD 5.59. Only the 4.7 kWh of real cuts count toward the estimated 2.0 kg CO2 avoided.
+5. **Approve** records the decision and triggers real push attempts. The time in a reminder is part of its text. Open the ntfy link or scan the QR, verify the message and download the English PDF. For Arabic notifications the English report shows the language and delivery status. The original text remains in the action log. Delivery failures are recorded. A model interruption after a push attempt stops automatic sends. Check the action log and receiver for any remaining reminders before retrying. To avoid sending anything, press **Reject**. For **Edit**, type "leave the car alone" before pressing the button, check the revised proposal, then decide again.
+6. If you change the reading, date, household, uploaded media or note, **Run the agent** again. The old approval controls disappear. Use the separate **Edit** field to request a change to an existing proposal.
+7. Under **Dashboard**, compare measured use, forecast, the plan, history and the estimated EV share. The car accounts for about 160.1 kWh (25.8%) and JD 20.13 (40.9%). In **What if**, before running the agent the baseline omits weather and the extra charge. Move 20 kWh to a station to change 619.2 to 599.2 kWh, save JD 3.86 and avoid zero CO2 from shifting alone.
 
-## Sample inputs
-| Input | Household | What happens |
-|---|---|---|
-| (nothing) + default note | DEMO-1 | Main case above: plan, approval, reminders, PDF |
-| reading `12030`, start 12000 on the 1st, today the 5th | New household | "On track" (~255 kWh): stops, no plan, no cuts |
-| reading `12090`, 5 people, EV | New household | Plan over 600; try Edit "don't touch the heater" |
-| start 12000 on 6 Nov (cycle day 6), reading `12640` on 5 Dec, EV | New household | Already past 600: says so plainly, plan to limit the bill |
-| photo `data/meter_photos/m01.png` (true 4,821) … `m10.png` | Any | Gemini vision reads the kWh register (12/12 exact in our test) |
-| `abc12`, `-5`, `١٢٣٤٥` (Arabic digits are accepted) | Any | Clear message, no crash |
-| Voice note «العداد 18936» (Arabic UI) | DEMO-1 | Same plan as the typed reading, messages in Arabic |
-| Voice note with no number, or a mumble | Any | Asks to record again or type it; no plan from old data |
-| `99999` | New household | Refused: not a realistic daily use; no plan from old data |
-| A reading lower than the last one | Any | Refused: meters only go up |
-| A photo that is not a meter (screenshot, poster, blank) | Any | "Doesn't look like an electricity meter"; asks for a photo or the typed number |
-| Edit with "don't touch any heater" | After a plan | New plan without room heater and water heater changes |
+## Run this version locally
 
-## Run it locally
-Requirements: Git, Python 3.11+ (tested on 3.12 and 3.13), internet, about 450 MB of free space (the install takes
-about 2 minutes). A free Gemini API key is needed for the AI agent, meter photos and voice notes; without one the
-app still runs in deterministic mode (yellow banner). While the repository is private, `git clone` asks you to
-sign in with a GitHub account that has access.
-```
+Use Git, Python 3.12 (verified on 3.12.10) and internet for installation and external services. A Gemini key enables autonomous tool selection, photos and voice. Without a key, typed inputs still work through the explicitly labelled deterministic fallback. To demonstrate live autonomy, use a configured key and check the fallback banner is absent.
+
+If you have this folder or an extracted package, open a terminal **inside the folder containing app.py** and skip cloning. To obtain the version on GitHub instead, use an authorized GitHub account.
+
+```text
 git clone https://github.com/SamiraSaif07/bracket-guard.git
 cd bracket-guard
+```
+
+If you are reviewing [PR #2](https://github.com/SamiraSaif07/bracket-guard/pull/2) before it is merged, run `git switch mohamad/core-fixes` in that fresh clone. After the PR is merged, the default branch is enough.
+
+### Windows PowerShell
+
+```powershell
 python -m venv .venv
-.venv\Scripts\activate            # Windows   (macOS/Linux: source .venv/bin/activate)
-pip install -r requirements.txt
-copy .env.example .env            # macOS/Linux: cp .env.example .env
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (!(Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
 ```
-Use PowerShell on Windows. If it says running scripts is disabled, run `Set-ExecutionPolicy -Scope Process RemoteSigned`
-first (it applies to that window only) and activate again. In Command Prompt, leave out the `# ...` comments.
 
-Put your key in `.env`: `GEMINI_API_KEY=...` (free at https://aistudio.google.com/apikey). Optional:
-`GEMINI_MODEL=gemini-3.1-flash-lite`. Never commit `.env`.
+### macOS or Linux
 
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+test -f .env || cp .env.example .env
 ```
-streamlit run app.py              # the web app: then open http://localhost:8501 yourself (Ctrl+C stops it)
-python cli.py --fresh             # the same agent in the terminal: DEMO-1, approve with a / e / r
-python cli.py --household HH-07   # any of the 50 synthetic households
-python cli.py --photo data/meter_photos/m03.png   # needs the Gemini key
-python cli.py --audio note.wav --lang ar   # needs the key and your own recording (WAV/MP3/M4A/OGG)
-pytest                            # about 1 minute; without a Gemini key expect 309 passed, 2 skipped
-pytest -m "not live"              # only the 306 offline tests (no calls to Gemini, Open-Meteo or ntfy)
+
+For Gemini, add your own key privately to the blank GEMINI_API_KEY field in .env using a text editor. [Get a key](https://aistudio.google.com/apikey). Set GEMINI_MODEL to gemini-3.1-flash-lite to request that model first. Otherwise the client tries its default list. Keep .env and .streamlit/secrets.toml out of Git. Restart the server after editing settings.
+
+Start the web app on Windows with the first command below. On macOS/Linux use the activated environment's python in place of .\.venv\Scripts\python.exe for all remaining commands.
+
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app.py
 ```
-The database (SQLite) is built automatically from `data/households.csv` on first start.
 
-## If something is down during a live test
-- **Gemini rate limit** (free tier): it tries the other free models, then waits and retries automatically.
-- **Gemini unreachable or no key**: the app finishes in **deterministic mode** (yellow banner): same tools,
-  same numbers, same approval gate, template messages. The demo never stops.
-- **Open-Meteo unreachable**: the forecast uses the same days from stored Amman weather history.
-- **ntfy.sh unreachable**: the plan is still logged; the app says the reminders could not be delivered.
-- The free Gemini tier allows a few runs a minute: if many people use the app at once, wait a minute.
+Open the **Local URL** shown in the terminal, usually http://localhost:8501. Headless mode is enabled, so the browser may stay closed. Keep the terminal running. Use Ctrl+C to stop it, or open another terminal in the same directory for the following checks. The app seeds a session database from the CSV.
 
-## Where things are
-| Part | Files |
-|---|---|
-| Web app (judge UI, approval card, PDF download) | `app.py` |
-| Agent loop, prompt, Gemini client, offline fallback | `agent/loop.py`, `agent/prompts.py`, `agent/llm.py`, `agent/fallback.py` |
-| Tools the agent calls (+ approval gate, numbers check) | `tools/registry.py`, `tools/weather.py`, `tools/meter_reader.py` |
-| Pricing, forecast, plan options, SQLite | `core/tariffs.py`, `core/forecast.py`, `core/options.py`, `core/db.py` |
-| Car's share of the meter, dashboard data | `core/ev_share.py`, `core/history.py` |
-| Reminders, PDF | `channels/ntfy.py`, `reports/report.py` |
-| Data and its sources | `data/` and **[data/README.md](data/README.md)** |
-| Technical description (≤ 2 pages) | [docs/technical-description.pdf](docs/technical-description.pdf) |
-| Deploying your own copy | [docs/deploy.md](docs/deploy.md) |
+### Optional CLI and verification
 
-All households are synthetic. No real personal data is used anywhere.
+The CLI stores a local SQLite file. The --fresh flag rebuilds that file, so use it only for a disposable demo. At the decision prompt, r rejects, e edits and a approves real push attempts. Use the last two media commands only with Gemini enabled. Supply your own fictional recording for note.wav.
+
+```powershell
+.\.venv\Scripts\python.exe cli.py --fresh
+.\.venv\Scripts\python.exe cli.py --household HH-07
+.\.venv\Scripts\python.exe cli.py --photo data/meter_photos/demo1_18936.png
+.\.venv\Scripts\python.exe cli.py --audio note.wav --lang ar
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m tools.check_forecast
+```
+
+Default tests exclude live calls. The optional command `python -m pytest -m live tests/test_weather.py` in an activated environment checks only Open-Meteo. The full `python -m pytest -m live` suite can use Gemini quota and **publish real ntfy messages**. Run it only when those effects are intended.
+
+## Try another input
+
+Choose **Start over**, then **+ New household** at the bottom of the picker. Set **Today** first. Use a different fictional name for each case or reset between cases. For the first three rows, use 5 people, EV on, no extra charge note, and a starting meter of 12000. Confirm both the cycle start day and the date next to the starting reading. Weather-dependent examples use a raw factor of 1.4.
+
+| Today | Start | Reading | Expected behavior |
+|---|---|---|---|
+| 5 Dec 2026 | Day 1, 1 Dec | 12030 | On track. About 255.6 kWh with the early adjustment. |
+| 5 Dec 2026 | Day 1, 1 Dec | 12090 | About 766.8 kWh. Best partial plan still above 600. Try protecting the car. |
+| 5 Dec 2026 | Day 6, 6 Nov | 12640 | Already used 640 kWh. The plan may reduce costs but cannot restore support. |
+| 16 Dec 2026 | Day 1, 1 Dec | 12150 | About 310 kWh in neutral weather. No plan needed. |
+| 5 Dec 2026 | Day 1, 1 Dec | abc12, -5, 11900 or 99999 | Invalid, lower or implausible reading. No new plan. |
+| 5 Dec 2026 | Day 1, 1 Dec | ١٢٠٩٠ | Arabic-Indic digits are accepted and validated like 12090. |
+
+Select **العربية** for the Arabic interface. For a voice case, leave the typed field empty. For a photo case, use a matching baseline. File m03.png reads **12009**, which is below DEMO-1's stored reading. A rejected photo or recording should prompt a retry or typed input.
+
+## How it works and where to look
+
+- `agent/loop.py`, `agent/llm.py`, `agent/fallback.py` and `tools/registry.py` handle tool choice, model retries, fallback and approval. If Gemini is unavailable, the fallback runs a fixed sequence with templates. It cannot independently interpret photos or speech.
+- `tools/weather.py` requests at most 16 forward days. Stored Amman history covers outages. Without usable weather the multiplier is 1. The forecast uses the **remaining** days and phases in the weather ratio over 14 elapsed days. The main forecast scales the whole regular daily rate. The ±10% range on remaining use is illustrative.
+- After a run with weather, expand **What if weather affected only heating and cooling?** in the dashboard. This comparison applies the clamped weather ratio only to that share of regular demand. It uses the synthetic appliance profile when available and assumes 25% otherwise. The plan, extra charge and projected savings stay unchanged.
+- Use the forecast check command above to replay 600 synthetic household-months excluding DEMO-1. With up to 16 days of observed future temperatures, day-10 mean absolute percentage error was 12.18% with the original ratio, 8.18% with the 14-day adjustment, 7.44% without weather and 4.37% with the prior heating and cooling share. Incorrect classifications at 600 kWh were 37, 22, 33 and 16 respectively. The comparison needs appliance estimates and has no real-home validation.
+- `core/tariffs.py`, `forecast.py`, `options.py`, `ev_share.py` and `simulator.py` implement deterministic calculations. The bill models energy minus support, excluding other invoice charges. The 103 fils station rate excludes service commission. EV kWh are estimated from the profile or a 20% fallback plus only an extra charge.
+- `core/db.py` stores readings and decisions. `app.py`, `channels/ntfy.py` and `reports/report.py` provide the UI, reminders and projected report. There is no automatic appliance switching.
+- [Deployment notes](docs/deploy.md) · [Data and assumptions](data/README.md) · [Technical source](docs/technical-description.md)

@@ -66,6 +66,8 @@ def action_title(action: dict, lang: str = "en") -> str:
         return action.get("title", "")
     kind, n = action.get("kind"), action.get("level")
     if kind == "ev_public":
+        if "kwh_off_meter" in action:
+            return f"انقل {action['kwh_off_meter']:g} kWh من شحن السيارة بالبيت لمحطة عامة بين 5 الصبح و2 الظهر"
         times = "مرة وحدة" if n == 1 else ("مرتين" if n == 2 else f"{n} مرات")
         return f"اشحن السيارة {times} بمحطة عامة قبل الساعة 2 الظهر بدل البيت"
     if kind == "water_heater":

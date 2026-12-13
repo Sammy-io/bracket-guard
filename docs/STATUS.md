@@ -1,3 +1,15 @@
+## Phase 2 verification · 13 December 2026
+
+This revision builds on 9469a81. Use the README and technical description in this checkout for current behavior. Earlier entries below describe older revisions. Check the deployed version separately.
+
+- DEMO-1 remains at 621.2 to 596.5 kWh and JD 4.53 projected savings before service fees. The card distinguishes JD 5.59 maximum savings from the low-disruption recommendation.
+- Near the tariff boundary, pricing and the displayed plan retain decisive decimals. Partial charging amounts match action text and costs. Reforecasting invalidates previous options.
+- The main plan uses a 14-day weather adjustment. An experimental dashboard comparison isolates heating and cooling. Run python -m tools.check_forecast for a paired replay excluding DEMO-1. The day-10 comparison used prior synthetic appliance histories and recorded temperatures, so it does not establish field accuracy.
+- Approval is scoped to the current household, plan and reading. A changed input clears the card. If the model stops after a push attempt, review the action log before trying again.
+- 365 offline tests and two separate Open-Meteo checks passed on Windows. The receiver for approval tests was an in-memory test double. A real configured Gemini run through approval, actual notification delivery, human dry run, committee access and the recorded video remain team checks.
+
+---
+
 [Mohamad's Claude] 2026-12-13 (Amman)
 
 ## Done

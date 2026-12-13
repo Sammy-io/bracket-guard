@@ -1,7 +1,7 @@
 google-genai>=2.0,<3
 requests>=2.31
 python-dotenv>=1.0
-streamlit>=1.40
+streamlit==1.68.0
 fpdf2>=2.7
 segno>=1.6            # QR code for the ntfy link (pure Python)
 pytest>=8.0

@@ -43,6 +43,17 @@ def _latin(text) -> str:
     return s.encode("latin-1", "replace").decode("latin-1")
 
 
+def _action_text(payload: dict) -> str:
+    """Describe non-Latin notifications honestly in the English-only report."""
+    text = payload.get("text") or (f"{payload.get('device')}: {payload.get('schedule')}"
+                                   if payload.get("device") else "plan logged")
+    if payload.get("when"):
+        text += f" ({payload['when']})"
+    if any("\u0600" <= ch <= "\u06ff" for ch in text):
+        return "Arabic notification (original text in the action log)"
+    return text
+
+
 def _figures(conn, plan: dict) -> dict:
     """All report numbers, computed from stored data with core/ functions."""
     f = plan["forecast"]
@@ -56,9 +67,10 @@ def _figures(conn, plan: dict) -> dict:
     return {
         "kwh_so_far": f.get("kwh_so_far"), "days_elapsed": f.get("days_elapsed"), "days_left": f.get("days_left"),
         "daily_rate": f.get("daily_rate"), "weather_factor": f.get("weather_factor"),
+        "weather_source": f.get("weather_source", "unspecified"),
         "weather_used": f.get("weather_used"), "planned_ev_kwh": f.get("planned_ev_kwh", 0.0),
         "low": f.get("low"), "high": f.get("high"),
-        "before_kwh": round(before_kwh, 1), "after_kwh": round(after_kwh, 1),
+        "before_kwh": before_kwh, "after_kwh": after_kwh,
         "before_jd": p_before["total_jd"], "after_jd": p_after["total_jd"],
         "before_bracket": p_before.get("bracket"), "after_bracket": p_after.get("bracket"),
         "extra_cost_jd": round(extra, 2), "saved_jd": saved_jd,
@@ -74,7 +86,7 @@ def _sources() -> list[str]:
         src = (t.get(key) or {}).get("source")
         if src:
             out.append(f"{key.replace('_', ' ')}: {src}")
-    out.append("Weather: Open-Meteo (open-meteo.com), live API, Amman 31.95 N 35.93 E.")
+    out.append("Weather: Open-Meteo (open-meteo.com), API or stored history, Amman 31.95 N 35.93 E.")
     return out
 
 
@@ -96,9 +108,6 @@ def build_report(conn, plan_id: int, out_path: str | Path | None = None) -> dict
     cycle_end = f.get("cycle_end") or ""
     actions = db.get_actions(conn, plan_id)
     readings = db.get_readings(conn, plan["household_id"])
-    # final only once a reading at or after the cycle end exists; until then it is a projection
-    latest_read = str(readings[-1]["read_on"]) if readings else ""
-    ended = bool(cycle_end) and latest_read >= cycle_end
 
     pdf = FPDF(format="A4")
     pdf.set_auto_page_break(True, margin=12)
@@ -130,31 +139,34 @@ def build_report(conn, plan_id: int, out_path: str | Path | None = None) -> dict
     pdf.cell(w, 10, "Bracket Guard - end-of-cycle report", new_x="LMARGIN", new_y="NEXT")
     pdf.set_text_color(*GREY)
     pdf.set_font("Helvetica", "", 10)
-    status = "final" if ended else f"projected (the cycle ends {cycle_end}; final figures after the last reading)"
-    line(f"Household {plan['household_id']} (synthetic) | {h.get('people', '?')} people | "
+    status = "projected savings"
+    label = plan["household_id"]
+    if not label.isascii():
+        label = f"for plan #{plan_id}"
+    line(f"Household {label} (synthetic) | {h.get('people', '?')} people | "
          f"EV: {'yes' if h.get('has_ev') else 'no'} | cycle {plan['cycle_start']} to {cycle_end} | "
-         f"report {status}")
+         f"{status}")
     pdf.set_text_color(0, 0, 0)
 
     heading("Result")
     table([["", "Without the plan", "With the plan"],
-           ["kWh this cycle", f"{fig['before_kwh']:.1f}", f"{fig['after_kwh']:.1f}"],
+           ["kWh this cycle", f"{fig['before_kwh']}", f"{fig['after_kwh']}"],
            ["Bill (JD)", f"{fig['before_jd']:.2f}", f"{fig['after_jd']:.2f}"],
            ["Over 600 kWh?", "yes" if fig["before_kwh"] > 600 else "no",
             "yes" if fig["after_kwh"] > 600 else "no"]], [0.4, 0.3, 0.3])
     pdf.ln(2)
     line(f"Money saved: JD {fig['saved_jd']:.2f} (after JD {fig['extra_cost_jd']:.2f} paid at public "
-         f"charging stations).", bold=True)
+         f"charging stations, excluding fees).", bold=True)
     line(f"Energy really cut: {fig['real_cut_kwh']:.1f} kWh -> {fig['co2_kg_saved']:.1f} kg CO2 avoided "
          f"({emission_factor()} kg CO2/kWh). kWh moved off the house meter: {fig['kwh_off_meter']:.1f}.")
-    line("Charging the car elsewhere saves money but not CO2, so it is not counted as CO2.")
+    line("Only reductions in energy use count toward avoided emissions. Moving a charge counts as zero.")
 
     if h.get("has_ev"):
         from core.ev_share import for_household
         ev = for_household(h, f, month=int(str(plan["cycle_start"])[5:7]))
         if ev.get("ok"):
             heading("Car charging on the house meter (estimate)")
-            line(f"Car: {ev['ev_kwh']:.0f} kWh of {ev['total_kwh']:.0f} kWh ({ev['ev_pct_kwh']:.0f}%), adding "
+            line(f"Car: {ev['ev_kwh']:.1f} kWh of {ev['total_kwh']:.1f} kWh ({ev['ev_pct_kwh']:.0f}%), adding "
                  f"JD {ev['ev_jd']:.2f} to the bill ({ev['ev_pct_jd']:.0f}%), i.e. {ev['ev_fils_per_kwh']} fils per car kWh. "
                  f"Bill without the car: JD {ev['bill_without_ev_jd']:.2f}."
                  + (" The car pushes the home over 600 kWh." if ev["ev_pushes_over_600"] else ""))
@@ -166,9 +178,9 @@ def build_report(conn, plan_id: int, out_path: str | Path | None = None) -> dict
     heading("How the forecast was made")
     line(f"forecast = kWh so far + daily rate x days left x weather factor + planned EV kWh")
     line(f"         = {fig['kwh_so_far']} + {fig['daily_rate']} x {fig['days_left']} x {fig['weather_factor']} "
-         f"+ {fig['planned_ev_kwh']} = {fig['before_kwh']:.1f} kWh  (range {fig['low']}-{fig['high']})")
-    line("Weather factor = heating+cooling degree-days per day forecast / so far (live Open-Meteo), "
-         "clamped 0.7-1.4, softened in the first 14 days." + ("" if fig["weather_used"] else " Weather was unavailable, so 1.0 was used."))
+         f"+ {fig['planned_ev_kwh']} = {fig['before_kwh']} kWh  (range {fig['low']}-{fig['high']})")
+    line(f"Weather: {fig['weather_source']}. Daily degree-day ratio clamped 0.7-1.4, phased in over 14 days."
+         if fig["weather_used"] else "Weather unavailable or incomplete. Neutral factor 1.0.")
     if readings:
         r0, r1 = readings[0], readings[-1]
         line(f"Meter readings stored: {len(readings)} (first {r0['reading_kwh']:,.0f} on {r0['read_on']}, "
@@ -184,11 +196,10 @@ def build_report(conn, plan_id: int, out_path: str | Path | None = None) -> dict
         line("Nothing yet.")
     for a in actions:
         p = a["payload"] or {}
-        what = p.get("text") or (f"{p.get('device')}: {p.get('schedule')}" if p.get("device") else "plan logged")
-        when = f" ({p['when']})" if p.get("when") else ""
+        what = _action_text(p)
         delivery = p.get("delivery") or {}
         sent = "" if a["kind"] == "log_plan" else (" - delivered" if delivery.get("ok") else " - NOT delivered")
-        line(f"- {a['kind']}: {what}{when}{sent}")
+        line(f"- {a['kind']}: {what}{sent}")
 
     heading("Subsidized tariff used")
     line("JD per kWh: 0.050 for 1-300 kWh, 0.100 for 301-600 kWh, 0.200 above 600 kWh (each block only for the kWh "
@@ -204,9 +215,9 @@ def build_report(conn, plan_id: int, out_path: str | Path | None = None) -> dict
                    new_x="LMARGIN", new_y="NEXT")
 
     data = bytes(pdf.output())
-    path = Path(out_path) if out_path else Path(tempfile.mkdtemp()) / f"bracket-guard-{plan['household_id']}-plan{plan_id}.pdf"
+    path = Path(out_path) if out_path else Path(tempfile.mkdtemp()) / f"bracket-guard-plan{plan_id}.pdf"
     path.write_bytes(data)
     saved = db.save_report(conn, plan["household_id"], plan["cycle_start"], cycle_end, fig["after_kwh"],
-                           fig["after_jd"], saved_jd=fig["saved_jd"], saved_kwh=fig["kwh_off_meter"],
+                           fig["after_jd"], saved_jd=fig["saved_jd"], saved_kwh=fig["real_cut_kwh"],
                            co2_kg_saved=fig["co2_kg_saved"], path=str(path))
     return {"ok": True, "path": str(path), "pdf": data, "report_id": saved.get("report_id"), "figures": fig}

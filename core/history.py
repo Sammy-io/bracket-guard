@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from core.tariffs import price
+from core.tariffs import price, projected_kwh
 
 
 def _d(x) -> dt.date:
@@ -33,7 +33,7 @@ def usage_by_period(readings: list[dict]) -> list[dict]:
         days = (d1 - d0).days
         if days <= 0 or k1 < k0:
             continue
-        kwh = round(k1 - k0, 1)
+        kwh = projected_kwh(round(k1 - k0, 10))
         partial = not 27 <= days <= 35
         note = "" if not partial else " (so far)" if days < 27 else f" ({days} days)"
         out.append({"start": d0.isoformat(), "end": d1.isoformat(), "days": days, "kwh": kwh,
@@ -48,14 +48,14 @@ def cycle_series(usage: dict, forecast: dict, plan: dict | None = None) -> list[
     start, latest, end = _d(usage["baseline_on"]), _d(usage["latest_on"]), _d(usage["cycle_end"])
     so_far = float(usage["kwh_so_far"])
     pts = [{"date": start.isoformat(), "kwh": 0.0, "series": "Measured"},
-           {"date": latest.isoformat(), "kwh": round(so_far, 1), "series": "Measured"}]
+           {"date": latest.isoformat(), "kwh": projected_kwh(so_far), "series": "Measured"}]
     for name, key in (("Forecast", "forecast_kwh"), ("Forecast low", "low"), ("Forecast high", "high")):
         if forecast.get(key) is not None:
-            pts += [{"date": latest.isoformat(), "kwh": round(so_far, 1), "series": name},
-                    {"date": end.isoformat(), "kwh": round(float(forecast[key]), 1), "series": name}]
+            pts += [{"date": latest.isoformat(), "kwh": projected_kwh(so_far), "series": name},
+                    {"date": end.isoformat(), "kwh": projected_kwh(float(forecast[key])), "series": name}]
     if plan and plan.get("kwh_after") is not None:
-        pts += [{"date": latest.isoformat(), "kwh": round(so_far, 1), "series": "With the plan"},
-                {"date": end.isoformat(), "kwh": round(float(plan["kwh_after"]), 1), "series": "With the plan"}]
+        pts += [{"date": latest.isoformat(), "kwh": projected_kwh(so_far), "series": "With the plan"},
+                {"date": end.isoformat(), "kwh": projected_kwh(float(plan["kwh_after"])), "series": "With the plan"}]
     return pts
 
 
@@ -64,8 +64,8 @@ def before_after(forecast: dict, plan: dict) -> list[dict]:
     before, after = float(forecast["forecast_kwh"]), float(plan["kwh_after"])
     extra = float(plan.get("extra_cost_jd") or 0.0)
     return [
-        {"case": "Without the plan", "kwh": round(before, 1), "jd": price(before)["total_jd"]},
-        {"case": "With the plan", "kwh": round(after, 1), "jd": round(price(after)["total_jd"] + extra, 2)},
+        {"case": "Without the plan", "kwh": projected_kwh(before), "jd": price(before)["total_jd"]},
+        {"case": "With the plan", "kwh": projected_kwh(after), "jd": round(price(after)["total_jd"] + extra, 2)},
     ]
 
 

@@ -1,133 +1,97 @@
-<!DOCTYPE html><html><head><meta charset='utf-8'><title>Bracket Guard - technical description</title><style>
-@page { size: A4; margin: 12mm 13mm; }
-body { font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; font-size: 9.3pt; line-height: 1.34;
-       color: #1d2330; }
-h1 { font-size: 15pt; color: #145090; margin: 0 0 3pt; }
-h2 { font-size: 11pt; color: #145090; margin: 7pt 0 2pt; border-bottom: 1px solid #c9d6e8; padding-bottom: 1pt; }
-p { margin: 2pt 0 3pt; }
-ul, ol { margin: 2pt 0 3pt; padding-left: 15pt; }
-li { margin: 0.5pt 0; }
-table { border-collapse: collapse; width: 100%; margin: 3pt 0; font-size: 8.8pt; }
-th, td { border: 1px solid #c9d6e8; padding: 1.5pt 4pt; text-align: left; vertical-align: top; }
-th { background: #eef3fa; }
-code { font-family: Consolas, 'Courier New', monospace; font-size: 7.9pt; background: #f2f4f7; padding: 0 2px; }
-strong { color: #0d2c55; }
-</style></head><body><h1>Bracket Guard — technical description</h1>
-<p><strong>Team Emerald Energy · RoboCraft 2.0.0 Phase 2 · Energy track</strong> · Live app: https://emerald-bracket-guard.streamlit.app/ · Code: github.com/SamiraSaif07/bracket-guard (private, read access for the committee)</p>
-<p>Bracket Guard is an AI agent for Jordanian homes on the subsidized tariff (50 / 100 / 200 fils per kWh at 300 / 600 kWh; the JD 2 monthly support is lost above 600). From one meter reading it forecasts the billing month, and if the home will cross 600 kWh it proposes the plan that changes least at home while staying under, shows what it saves, waits for the head of household to approve, then acts.</p>
-<h2>1. Architecture: components and how they connect</h2>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Bracket Guard | Technical description</title><style>
+@page { size: A4; margin: 14mm 16mm; }
+body { margin:0; font-family:'Segoe UI',Arial,sans-serif; color:#203830; font-size:10.4pt; line-height:1.42; }
+.folio { color:#27634a; border-bottom:2px solid #27634a; padding-bottom:6pt; margin-bottom:11pt;
+         font-size:8pt; font-weight:700; letter-spacing:.75pt; }
+.folio span { float:right; color:#68776e; }
+.next { break-before:page; }
+h1 { font-size:24pt; letter-spacing:-.6pt; color:#154933; line-height:1.15; margin:0 0 7pt; }
+h2 { font-size:13pt; line-height:1.2; margin:12pt 0 5pt; color:#1b5e43; }
+p { margin:0 0 6pt; }
+ol { padding-left:17pt; margin:0; }
+li { padding-left:3pt; margin-bottom:6pt; }
+li::marker { font-weight:bold; color:#946020; }
+strong { color:#153f31; }
+a { color:#176949; text-decoration:underline; }
+table { border-collapse:collapse; width:100%; margin:5pt 0 8pt; font-size:9.8pt; line-height:1.35; }
+th,td { padding:5pt 7pt; border-bottom:1px solid #ccd9d1; text-align:left; vertical-align:top; }
+th:first-child,td:first-child { width:25%; font-weight:600; }
+th { background:#1b5e43; color:white; }
+tr:nth-child(even) { background:#f2f6f3; }
+</style></head><body><div class="folio">EMERALD ENERGY &nbsp; / &nbsp; ROBOCRAFT 2.0.0 &nbsp; / &nbsp; ENERGY <span>TECHNICAL DESCRIPTION &nbsp; 1 / 2</span></div>
+
+<h1>Bracket Guard</h1>
+<p><strong>A Jordanian household can see the cost of crossing 600 kWh before the bill arrives.</strong> The agent projects usage, compares changes to the household routine and waits for a decision before sending reminders.</p>
+<p><a href="https://emerald-bracket-guard.streamlit.app/">Public demo</a> &nbsp; · &nbsp; <a href="https://github.com/SamiraSaif07/bracket-guard">Private repository</a> &nbsp; · &nbsp; <a href="https://github.com/SamiraSaif07/bracket-guard/blob/main/data/README.md">Data sources</a></p>
+<h2>How a reading becomes a decision</h2>
 <ol>
-<li><strong>Input</strong> (Streamlit web app <code>app.py</code>, or <code>cli.py</code>): pick a household or create a new one; type a reading, upload a meter photo or record a <strong>voice note</strong> (Jordanian Arabic or English); add a note. An <strong>English / العربية</strong> toggle switches every label, the approval card (موافقة / تعديل / رفض) and the agent's messages to Arabic with a right-to-left layout.</li>
-<li><strong>Agent loop</strong> (<code>agent/loop.py</code>): Gemini receives the goal, the system prompt (<code>agent/prompts.py</code>) and 14 tool schemas, and decides which tool to call next; each call is run by <code>tools/registry.py::dispatch</code> and its result goes back to the model, up to 20 steps. A typical run is 6 steps: household → reading (or photo) → usage this cycle → live weather → forecast → plan options → propose.</li>
-<li><strong>Deterministic core</strong> (<code>core/</code>, no network, unit-tested): <code>tariffs.price</code> (brackets + support), <code>forecast.forecast_cycle</code> (kWh so far + daily rate × days left × weather factor + planned EV kWh, ±10% range), <code>options.build_options</code> (candidate actions priced <em>jointly</em> on the tariff and ranked by least discomfort, then JD saved), <code>ev_share</code> (the car's share of a shared meter: car kWh = charging profile × days + planned charge, an estimate since one meter can't separate it; car JD = bill(total) − bill(total − car kWh), so it captures the 200-fils block and the lost JD 2 support), <code>history</code> (dashboard data), <code>db</code> (SQLite: households, readings, plans, actions, reports).</li>
-<li><strong>Approval gate</strong> (section 4). The loop stops; the web app shows the approval card.</li>
-<li><strong>Dashboard tab</strong>: Altair charts of this cycle against the 300 / 600 kWh lines, before vs after the plan, 12 months of history, the car's share, and a <strong>what-if simulator</strong> (<code>core/simulator.py</code>: sliders for car kWh moved off-peak, water-heater hours, heater/AC °C and a weather shift → end-of-cycle kWh, exact bracket bill, JD saved, kg CO2, and whether the home stays under 600 and keeps its support; same rules as the plan options, no model call); all from <code>core/</code>.</li>
-<li><strong>Actions after approval</strong>: <code>log_plan</code>, <code>send_reminder</code> and <code>schedule_device</code> push real notifications to the household's ntfy.sh topic (<code>channels/ntfy.py</code>); <code>reports/report.py</code> builds the end-of-cycle PDF from the stored plan.</li>
+<li><strong>Set the goal.</strong> In Streamlit or the CLI, pick a fictional household, enter a meter reading and specify appliances to protect. Gemini can extract readings from a meter image or voice note. SQLite stores validated readings and rejects reversals, conflicting values and implausible jumps.</li>
+<li><strong>Choose tools at runtime.</strong> Gemini receives the household goal and available tool schemas. The Python loop dispatches calls, feeds results back to the model and stops at a proposal, completion or the step limit. The model can ask for weather, estimate the car’s share, compare feasible changes or stop early for a home on track.</li>
+<li><strong>Calculate in Python.</strong> The core module computes usage, charges, scenario savings and emissions. The proposal and reminder tools check numeric claims against tool results and constants. This helps catch invented figures but cannot verify the meaning of every sentence.</li>
+<li><strong>Request approval.</strong> The card shows the forecast and range, cost, actions, projected use, savings and CO2. The app stores a proposed plan and pauses. <strong>Edit</strong> asks for changes and a new proposal. <strong>Reject</strong> ends the case without action. <strong>Approve</strong> records who decided and when. Action tools verify the active plan and its SQLite approval. Changing inputs clears the card.</li>
+<li><strong>Verify the effect.</strong> After approval the agent logs the plan and can post reminders to ntfy.sh. The household can inspect the topic via a link or QR code. The PDF report shows projected savings and action delivery status. A schedule is a notification, with no connected appliance control.</li>
 </ol>
-<p>Every kWh, JD and kg CO2 figure comes from <code>core/</code>; the language model only chooses tools and writes messages. This is enforced in code: <code>propose_plan</code> and <code>send_reminder</code> refuse any text containing a number that no tool returned (honest rounding allowed), and the model must rewrite it.</p>
-<h2>2. External tools and their role</h2>
+<h2>Tools and model choice</h2>
 <table>
 <thead>
 <tr>
-<th>Tool</th>
-<th>Role</th>
-<th>Cost</th>
+<th>Component</th>
+<th>Role in the prototype</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Google Gemini API (<code>google-genai</code>)</td>
-<td>Tool-calling agent; reads meter photos and voice notes (JSON-schema answer; digits, confidence and range checked in code, then the same <code>record_reading</code> checks as a typed number)</td>
-<td>Free tier for the demo</td>
+<td>Gemini via google-genai</td>
+<td>Function calling, vision, voice and bilingual language in one API. We recommend Gemini 3.1 Flash-Lite for cost. Model order depends on configuration and availability.</td>
 </tr>
 <tr>
-<td>Open-Meteo Forecast API</td>
-<td>Live Amman temperatures (observed days + 16-day forecast) → heating/cooling degree-days → weather factor</td>
-<td>Free, no key</td>
+<td>Open-Meteo</td>
+<td>Requests daily temperatures for Amman by date. Historical demos replay the weather for the case dates. Stored temperatures provide a backup.</td>
 </tr>
 <tr>
-<td>ntfy.sh</td>
-<td>Real push reminders; anyone opens the link or scans the QR code, no account</td>
-<td>Free</td>
+<td>Streamlit, Altair and SQLite</td>
+<td>English and Arabic interface, charts, session database, plan state and decision log.</td>
 </tr>
 <tr>
-<td>SQLite</td>
-<td>Readings, plans, the approval record, actions, reports</td>
-<td>Free (built in)</td>
-</tr>
-<tr>
-<td>Streamlit Community Cloud</td>
-<td>Hosts the judge web app; key kept in Streamlit secrets</td>
-<td>Free</td>
-</tr>
-<tr>
-<td>fpdf2, segno</td>
-<td>End-of-cycle PDF; QR code of the reminder link</td>
-<td>Free (open source)</td>
+<td>ntfy.sh, segno and fpdf2</td>
+<td>External notifications, QR codes and a downloadable English report.</td>
 </tr>
 </tbody>
 </table>
-<h2>3. Why Gemini, Streamlit and ntfy.sh</h2>
-<ul>
-<li><strong>Gemini (<code>gemini-3.1-flash-lite</code>, with automatic fallback to <code>gemini-2.5-flash</code> / <code>gemini-3-flash-preview</code>)</strong>: one free API gives reliable function calling <em>and</em> vision, so any judge can run the full agent at zero cost; Flash-Lite is fast, which matters in a 4-minute live check. Rate limits are handled with model fallback and backoff (4 s, 12 s).</li>
-<li><strong>Streamlit + ntfy.sh instead of a chat bot</strong>: Phase 1 planned Telegram, but Telegram was blocked in Jordan on 16 Nov 2026, and the WhatsApp Cloud API test number can only message 5 pre-verified phones, so judges could not use either. A public web app with Approve / Edit / Reject buttons plus ntfy.sh push works for anyone, on any phone, with nothing to install. The problem and track are unchanged; WhatsApp remains an option for real deployment.</li>
-</ul>
-<h2>4. The human approval gate</h2>
-<p><strong>Where:</strong> after the agent calls <code>propose_plan</code>, the plan is stored with status <code>proposed</code> and the loop stops. <strong>What the card shows:</strong> forecast kWh with its range, bill if nothing changes, extra JD for crossing 600, each proposed action (and how), kWh after the plan, JD saved, kg CO2 saved, whether it really gets under 600 (or that 600 is already passed), and the agent's message. Buttons: <strong>Approve / Edit</strong> (with a note, e.g. "don't touch the heater") <strong>/ Reject</strong>.
-<strong>Enforced in code, three times:</strong> (1) action tools refuse while a decision is pending; (2) every action tool calls <code>db.require_approved_plan(id)</code>, which raises unless that plan exists with status <code>approved</code>; (3) only the web button (or terminal prompt) can write the decision, once, with who and when. After Approve the loop forces Gemini to actually run <code>log_plan</code> and at least one reminder; after Edit it forces a new plan and removes what the note protects, also in code. Reject sends nothing.</p>
-<h2>5. Reliability for the live check</h2>
-<ul>
-<li><strong>Bad inputs never crash:</strong> letters, Arabic-Indic digits, lower than last reading, impossible jumps (&gt; 150 kWh/day refused, &gt; 60 warned), blurry or non-meter photos, already over 600, well under 600 (stops early, no cuts).</li>
-<li><strong>Outages:</strong> Gemini down or no key → a deterministic agent runs the same tools and the same gate with template messages (yellow banner); Open-Meteo down → same days from stored Amman history; ntfy down → plan still logged, the app says delivery failed.</li>
-<li><strong>Tests:</strong> 306 offline pytest cases plus 5 live ones (real Gemini, Open-Meteo, ntfy). Meter reader: 12 / 12 test images exact. DEMO-1 ran end to end with the live key on repeated runs.</li>
-</ul>
-<h2>6. What is built, and what is not (honestly)</h2>
-<p><strong>Built and working:</strong> the full path from reading/photo to approved action; live weather; tariff-exact pricing; joint plan options; Approve / Edit / Reject; real push reminders; PDF report; dashboard; car's share of the meter; new-household input for unseen cases; Arabic interface and voice notes; deterministic fallback; public deployment.</p>
-<p><strong>Not built yet:</strong></p>
-<ul>
-<li>No direct link to JEPCO / IDECO / EDCO accounts or smart meters: readings are typed or photographed by the household.</li>
-<li>No smart-plug control: <code>schedule_device</code> records the schedule and notifies the household; it does not switch a device.</li>
-<li>Plan sizes use rule-of-thumb appliance shares and constants (2 kW water heater, 8 % of heating/cooling per °C), not measured per-home data.</li>
-<li>The forecast is a simple, explainable model. In a backtest on our synthetic homes (612 monthly cycles, actual temperatures) its mean error was 8 % on days 4 and 10 and 3 % on day 25. The weather factor is softened in the first 14 days, but it still scales all use; from day 10 a forecast without weather was more accurate on this data, so the next step is to apply it to heating and cooling only.</li>
-<li>Meter-reader accuracy is measured on 12 synthetic images, not on real meter photos; voice notes are tested with recorded samples, not a dialect benchmark; the PDF report is English only; reminders are not tied to the household's own phone number (WhatsApp/SMS) in the demo.</li>
-<li>Data is synthetic: savings figures are illustrative, not measured on real homes.</li>
-</ul>
-<h2>7. Estimated monthly operating cost</h2>
-<p>Assumptions per household per month: 5 agent runs (weekly reading + one approval) at ≈ 60,000 input and 2,000 output tokens each, 2 meter photos, ≈ 10 reminders. Gemini 3.1 Flash-Lite paid tier: $0.25 per 1M input tokens, $1.50 per 1M output tokens. 1 USD = 0.709 JD.</p>
+<p><strong>Data.</strong> The team generated the homes and meter images. Public inputs include <a href="https://www.emrc.gov.jo/EBV4.0/Root_Storage/AR/0b8fa8c2-f40e-408e-a2cc-00f901e725d7_TarrifGuide.pdf">EMRC tariffs</a>, <a href="https://open-meteo.com/">Amman weather</a> and a historical grid average of 0.435 kg CO2 per kWh. No real household records are included.</p>
+<p><strong>Fallback behavior.</strong> Without a working Gemini connection, a visible banner flags a fixed sequence with template messages. Typed readings still work. The fallback cannot demonstrate autonomous model decisions. If a push fails, the report records the failure.</p>
+<div class="folio next">BRACKET GUARD &nbsp; / &nbsp; CALCULATIONS AND EVIDENCE <span>TECHNICAL DESCRIPTION &nbsp; 2 / 2</span></div>
+
+<h1>What the household saves</h1>
+<h2>Why one extra kWh can cost JD 2.20</h2>
+<p>For eligible homes, the first 300 kWh cost 50 fils each, the next 300 cost 100 and only the excess costs 200. Monthly support is JD 2.50 at 51–200 kWh and JD 2 at 201–600. At <strong>600 kWh</strong> the model gives JD 15 + 30 − 2 = <strong>JD&nbsp;43</strong>. At <strong>601</strong> the credit disappears and the bill reaches <strong>JD 45.20</strong>. The estimate covers energy and support only.</p>
+<h2>DEMO-1 · 26 November 2026</h2>
 <table>
 <thead>
 <tr>
-<th>Item</th>
-<th>Per household</th>
-<th>100-home pilot</th>
+<th>Calculation</th>
+<th>Projected result</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Gemini (≈ 300 k in + 10 k out tokens; photos add &lt; 1 %)</td>
-<td>≈ $0.09 (JD 0.06)</td>
-<td>≈ $9 (JD 6.4)</td>
+<td>Meter and forecast</td>
+<td>18,936 − 18,420 = 516 kWh in 25 days. With five days left and an extra EV charge, 516 + 20.64 × 5 × 0.826 + 20 = <strong>621.2 kWh</strong>.</td>
 </tr>
 <tr>
-<td>Hosting: Streamlit Community Cloud (pilot) or a small VPS</td>
-<td>$0</td>
-<td>$0 – $12</td>
+<td>Car on the shared meter</td>
+<td>Estimated EV use is 4.67 × 30 + 20 = 160.1 kWh. Its incremental cost is JD 49.24 − JD 29.11 = <strong>JD 20.13</strong>, including the lost credit.</td>
 </tr>
 <tr>
-<td>Reminders: ntfy.sh public topics (or ntfy Pro / self-hosted)</td>
-<td>$0</td>
-<td>$0 – $6</td>
-</tr>
-<tr>
-<td><em>Option:</em> WhatsApp utility messages (≈ $0.0106 each in Jordan, Oct 2026 rate card)</td>
-<td>≈ $0.11</td>
-<td>≈ $11</td>
-</tr>
-<tr>
-<td><strong>Total</strong></td>
-<td><strong>≈ $0.09 – 0.20 (≈ JD 0.06 – 0.14)</strong></td>
-<td><strong>≈ $9 – 38 (≈ JD 6 – 27)</strong></td>
+<td>Lowest discomfort</td>
+<td>Move 20 kWh to a station and reduce idle use by about 4.7 kWh. At <strong>596.5 kWh</strong>, savings are JD 49.24 − 42.65 − 2.06 = <strong>JD 4.53</strong> before station service fees. Only the idle reduction avoids CO2, about 2.0 kg.</td>
 </tr>
 </tbody>
 </table>
-<p>During the competition the cost is <strong>JD 0</strong> (free tiers). For comparison, DEMO-1's plan saves JD 4.53 in one month; a home that stays under 600 keeps its JD 2 support and avoids 200-fils kWh, so the service costs about 1–3 % of what it saves.</p></body></html>
+<p>The planner prices combinations together and excludes protected actions. Among plans at or below 600 it minimizes discomfort points, then favors greater savings. A more disruptive combination saves <strong>JD 5.59</strong> in this case. If the target is unreachable, it shows the lowest achievable consumption among the candidates.</p>
+<h2>Forecast quality and limits</h2>
+<p>The multiplier compares future and elapsed mean daily heating and cooling degree-days, with bases of 18 °C and 24 °C. Floor each mean at one, clamp the ratio to 0.7–1.4 and blend from neutral to full strength over 14 elapsed days. Missing weather gives 1. The ±10% range on remaining use is illustrative.</p>
+<p><strong>Synthetic replay.</strong> We tested 600 household-months, excluding DEMO-1, with up to 16 days of observed future temperatures. Day-10 mean absolute percentage error was 12.18% originally, 8.18% with the gradual adjustment and 7.44% without weather. These models misclassified 37, 22 and 33 crossings respectively. An experimental dashboard comparison adjusts heating and cooling alone. With prior appliance shares, error reached 4.37% with 16 incorrect classifications.</p>
+<p><strong>Limitations.</strong> The main plan still adjusts all regular usage. Appliance shares and savings are estimates. We have no utility connection, verified meter separation, real-home trial or delayed push scheduler. Use fictional data only. Gemini receives supplied inputs and anyone with the ntfy topic link can view messages.</p>
+<h2>Monthly operating cost</h2>
+<p>Free-tier demo within quota. At <a href="https://ai.google.dev/gemini-api/docs/pricing">Gemini 3.1 Flash-Lite rates</a>, 300,000 input and 10,000 output text tokens per home cost <strong>$0.09/month</strong> (about JD 0.06). For 100 homes that is $9, plus an estimated $0–18 for hosting and notifications. Extra media, retries and model changes affect actual costs.</p></body></html>

@@ -38,7 +38,7 @@ def show_step(step: dict) -> None:
     if not out.get("ok", True):
         print(f"     {out.get('error')}")
     elif step["tool"] == "forecast_end_of_cycle":
-        print(f"     forecast {out['forecast_kwh']:.0f} kWh (range {out['low']:.0f}-{out['high']:.0f}), "
+        print(f"     forecast {out['forecast_kwh']} kWh (range {out['low']}-{out['high']}), "
               f"bill JD {out['bill_jd']:.2f}, extra over 600: JD {out['extra_jd_over_600']:.2f}, "
               f"weather factor {out['weather_factor']}{'' if out['weather_used'] else ' (no weather)'}")
     elif step["tool"] == "switch_to_fallback":
@@ -56,11 +56,11 @@ def show_plan(result: dict, lang: str = "en") -> None:
     f = result["plan"]["forecast"]
     print("\n" + "=" * 64)
     print(f"APPROVAL NEEDED · plan #{result['plan_id']}")
-    print(f"Forecast {f['forecast_kwh']:.0f} kWh by {f.get('cycle_end')} → JD {f['bill_jd']:.2f} "
+    print(f"Forecast {f['forecast_kwh']} kWh by {f.get('cycle_end')} → JD {f['bill_jd']:.2f} "
           f"(JD {f['extra_jd_over_600']:.2f} more than staying at 600)")
     for a in plan["actions"]:
         print(f"  • {action_title(a, lang)}")
-    print(f"After the plan: {plan['kwh_after']:.0f} kWh, JD {plan['bill_after_jd']:.2f}, "
+    print(f"After the plan: {plan['kwh_after']} kWh, JD {plan['bill_after_jd']:.2f}, "
           f"saves JD {plan['saved_jd']:.2f}, CO2 saved {plan['co2_kg_saved']:.1f} kg")
     if not plan["reaches_limit"]:
         print("  (this plan gets closer but does not reach 600 kWh)")
@@ -168,6 +168,10 @@ def _cleanup():
 
 
 if __name__ == "__main__":
+    # Piped Windows output may default to cp1252, which cannot encode arrows or Arabic.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     try:
         sys.exit(main())
     finally:

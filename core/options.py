@@ -21,7 +21,7 @@ import itertools
 import math
 import re
 
-from core.tariffs import emission_factor, ev_rate, price
+from core.tariffs import emission_factor, ev_rate, price, projected_kwh
 
 LIMIT_KWH = 600.0
 EV_SESSION_KWH = 20.0          # one typical home charge (BYD Dolphin top-up in the demo)
@@ -108,29 +108,36 @@ def _protected_kinds(protected) -> set[str]:
         kind = PROTECT_ALIASES.get(str(item).strip().lower())
         if kind:
             kinds.add(kind)
+        else:
+            # The Arabic UI also accepts bare protected appliance names.
+            kinds.update(kinds_to_avoid("avoid " + str(item)))
     return kinds
 
 
 def candidate_levels(breakdown: dict, days_left: int, has_ev: bool,
-                     planned_ev_kwh: float = 0.0) -> dict[str, list[dict]]:
+                     planned_ev_kwh: float = 0.0, remaining_kwh: float = math.inf) -> dict[str, list[dict]]:
     """All levels of every kind of action, each with kwh_off_meter / real_cut_kwh / extra_cost_jd."""
     levels: dict[str, list[dict]] = {}
     station = ev_rate("off_peak", "public_station")
 
-    ev_left = breakdown["ev"] * days_left + max(0.0, float(planned_ev_kwh or 0.0))
-    sessions = min(MAX_EV_SESSIONS_MOVED, int(ev_left // EV_SESSION_KWH + (ev_left % EV_SESSION_KWH >= 10)))
-    if has_ev and sessions >= 1:
-        # never move more than the car still has to charge at home this cycle
-        moved = {n: min(n * EV_SESSION_KWH, round(ev_left, 2)) for n in range(1, sessions + 1)}
-        levels["ev_public"] = [{
-            "kind": "ev_public", "level": n,
-            "title": f"Charge the car {n}x at a public station before 2 pm instead of at home",
-            "kwh_off_meter": moved[n], "real_cut_kwh": 0.0,
-            "extra_cost_jd": round(moved[n] * station, 3),
-            "how": (f"{n} x {EV_SESSION_KWH:.0f} kWh" if moved[n] == n * EV_SESSION_KWH
-                    else f"{moved[n]:.0f} kWh in total") + " at a public station, off-peak 05:00-14:00, "
-                   f"{station * 1000:.0f} fils/kWh",
-        } for n in range(1, sessions + 1)]
+    ev_left = min(remaining_kwh, breakdown["ev"] * days_left + max(0.0, float(planned_ev_kwh or 0.0)))
+    # A final top-up of at least half a session is worth suggesting. Size it
+    # before pricing so the card, reminder, cost and report all use the same kWh.
+    if has_ev and days_left > 0 and ev_left >= EV_SESSION_KWH / 2:
+        levels["ev_public"] = []
+        for n in range(1, MAX_EV_SESSIONS_MOVED + 1):
+            if ev_left - (n - 1) * EV_SESSION_KWH < EV_SESSION_KWH / 2:
+                break
+            moved = min(n * EV_SESSION_KWH, ev_left)
+            amount = (f"{n} x {EV_SESSION_KWH:g} kWh" if moved == n * EV_SESSION_KWH
+                      else f"{moved:g} kWh in total")
+            levels["ev_public"].append({
+                "kind": "ev_public", "level": n,
+                "title": f"Move {moved:g} kWh of car charging to a public station",
+                "kwh_off_meter": moved, "real_cut_kwh": 0.0,
+                "extra_cost_jd": round(moved * station, 2),
+                "how": f"{amount} at {station * 1000:g} fils/kWh before service fees, 05:00-14:00",
+            })
 
     wh = breakdown["water_heater"]
     if wh > 0:
@@ -164,30 +171,22 @@ def candidate_levels(breakdown: dict, days_left: int, has_ev: bool,
     return levels
 
 
-def _joint(forecast_kwh: float, actions: list[dict], kwh_so_far: float = 0.0) -> tuple[float, float]:
-    """(kWh at the end of the cycle, share of the actions that fits). kWh already on the meter can't
-    be saved any more, so a plan never goes below the latest reading. Not rounded for display:
-    600.04 kWh is over the line and must not count as 600."""
-    off = sum(a["kwh_off_meter"] for a in actions)
-    room = max(0.0, forecast_kwh - max(0.0, kwh_so_far))
-    share = min(1.0, room / off) if off > 0 else 1.0
-    return round(max(0.0, forecast_kwh - off * share), 6), share
-
-
 def evaluate(forecast_kwh: float, actions: list[dict], kwh_so_far: float = 0.0) -> dict:
     """Joint effect of a set of actions on the bill (brackets are not linear, so actions
     are priced together, not summed)."""
-    new_kwh, share = _joint(forecast_kwh, actions, kwh_so_far)
-    off = sum(a["kwh_off_meter"] for a in actions) * share
-    real = sum(a["real_cut_kwh"] for a in actions) * share
-    extra = sum(a["extra_cost_jd"] for a in actions) * share
+    off = sum(a["kwh_off_meter"] for a in actions)
+    if round(forecast_kwh - off, 10) < kwh_so_far:
+        raise OptionsError("A plan cannot remove energy already recorded")
+    real = sum(a["real_cut_kwh"] for a in actions)
+    extra = sum(a["extra_cost_jd"] for a in actions)
+    new_kwh = max(kwh_so_far, projected_kwh(round(forecast_kwh - off, 10)))
     before, after = price(forecast_kwh)["total_jd"], price(new_kwh)["total_jd"]
     return {
-        "kwh_before": round(forecast_kwh, 1), "kwh_after": round(new_kwh, 1),
+        "kwh_before": projected_kwh(forecast_kwh), "kwh_after": new_kwh,
         "bill_before_jd": before, "bill_after_jd": after,
         "extra_cost_jd": round(extra, 2),
         "saved_jd": round(before - after - extra, 2),
-        "kwh_off_meter": round(off, 1), "real_cut_kwh": round(real, 1),
+        "kwh_off_meter": round(off, 6), "real_cut_kwh": round(real, 6),
         "co2_kg_saved": round(real * emission_factor(), 1),   # real cuts only
     }
 
@@ -200,18 +199,20 @@ def build_options(forecast_kwh, days_left, *, profile: dict | None = None, daily
     Returns {ok, needed_kwh, options (each action alone, with its own JD/CO2), plans
     (ranked: least discomfort, then most JD saved), skipped (protected), estimated}.
     If nothing gets under the limit, the best partial plan is returned with reaches_limit False.
-    kwh_so_far: kWh already on the meter this cycle; no plan can end below it.
     """
     try:
-        forecast_kwh = float(forecast_kwh)
-        days_left = int(days_left)
-    except (TypeError, ValueError):
-        raise OptionsError("forecast_kwh and days_left must be numbers") from None
-    if math.isnan(forecast_kwh) or forecast_kwh < 0 or days_left < 0:
-        raise OptionsError("forecast_kwh and days_left cannot be negative")
-    rate = float(daily_rate) if daily_rate is not None else 0.0
-
-    needed = round(forecast_kwh - limit_kwh, 1)
+        values = (forecast_kwh, days_left, kwh_so_far, planned_ev_kwh,
+                  daily_rate if daily_rate is not None else 0, limit_kwh)
+        if any(isinstance(v, bool) or not math.isfinite(float(v)) or float(v) < 0 for v in values):
+            raise ValueError
+        forecast_kwh, days, used, planned_ev_kwh, rate, limit_kwh = map(float, values)
+        if not days.is_integer() or used > forecast_kwh:
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        raise OptionsError("Use finite nonnegative amounts, whole days and usage no higher than forecast") from None
+    days_left = int(days)
+    remaining = round(forecast_kwh - used, 10)
+    needed = round(forecast_kwh - limit_kwh, 10)
     if needed <= 0:
         return {"ok": True, "needed_kwh": 0.0, "under_limit": True, "options": [], "plans": [],
                 "skipped": [], "estimated": False}
@@ -221,28 +222,32 @@ def build_options(forecast_kwh, days_left, *, profile: dict | None = None, daily
                 "note": "The cycle has ended; nothing can change this bill."}
 
     breakdown, estimated = appliance_breakdown(profile, rate, month, has_ev)
-    levels = candidate_levels(breakdown, days_left, has_ev, planned_ev_kwh)
+    levels = candidate_levels(breakdown, days_left, has_ev, planned_ev_kwh, remaining)
     blocked = _protected_kinds(protected)
     skipped = [{"kind": k, "reason": "on the household's protected list"} for k in levels if k in blocked]
     levels = {k: v for k, v in levels.items() if k not in blocked}
 
+    # A forecast can be smaller than the historic appliance profile suggests.
+    # Discard impossible actions, including their costs and emissions.
+    levels = {kind: [a for a in actions if 0 < a["kwh_off_meter"] <= remaining]
+              for kind, actions in levels.items()}
     options = []
     for lv in levels.values():
         for a in lv:
-            options.append({**a, **evaluate(forecast_kwh, [a], kwh_so_far)})
+            options.append({**a, **evaluate(forecast_kwh, [a], used)})
 
     plans = []
     kinds = list(levels)
     for combo in itertools.product(*[[None] + levels[k] for k in kinds]):
         actions = [a for a in combo if a is not None]
-        if not actions:
+        if not actions or round(sum(a["kwh_off_meter"] for a in actions), 10) > remaining:
             continue
-        ev = evaluate(forecast_kwh, actions, kwh_so_far)
+        ev = evaluate(forecast_kwh, actions, used)
         plans.append({
             "actions": [{k: a[k] for k in ("kind", "level", "title", "how", "kwh_off_meter",
                                             "real_cut_kwh", "extra_cost_jd")} for a in actions],
             "discomfort": round(sum(COMFORT[a["kind"]] * a["level"] for a in actions), 2),
-            "reaches_limit": _joint(forecast_kwh, actions, kwh_so_far)[0] <= limit_kwh,
+            "reaches_limit": ev["kwh_after"] <= limit_kwh,
             **ev,
         })
 
@@ -266,7 +271,11 @@ def build_options(forecast_kwh, days_left, *, profile: dict | None = None, daily
         real_only = [p for p in plans if all(a["real_cut_kwh"] > 0 for a in p["actions"])]
         if real_only:
             chosen.append(min(real_only, key=lambda p: (p["kwh_after"], p["discomfort"])))
+    # The diversity filter can hide the most economical superset. Keep a separate
+    # comparison for the UI without changing the first recommendation or its rank.
+    max_saving = max((p["saved_jd"] for p in reaching), default=None)
     for i, p in enumerate(chosen, 1):
+        p["max_saving_under_limit_jd"] = max_saving
         p["rank"] = i
 
     return {"ok": True, "needed_kwh": needed, "under_limit": False, "options": options,

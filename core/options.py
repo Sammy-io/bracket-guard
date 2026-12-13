@@ -63,6 +63,9 @@ def appliance_breakdown(profile: dict | None, daily_rate: float, month: int, has
     return {k: round(daily_rate * v, 2) for k, v in shares.items()}, True
 
 
+# phones type curly apostrophes by default ("Don’t"); read them all as a plain one
+_APOSTROPHES = str.maketrans({0x2019: "'", 0x2018: "'", 0x02BC: "'", 0x60: "'"})
+
 NEGATIONS = ("don't", "dont", "do not", "not ", "no ", "never", "leave", "keep", "without", "avoid", "except",
              "لا", "بدون", "ما بد", "بلاش", "خلي", "خلّي", "اترك", "سيب", "ممنوع", "بلا")
 
@@ -80,7 +83,7 @@ PROTECT_ALIASES_AR = {
 def kinds_to_avoid(note: str | None) -> list[str]:
     """Action kinds a free-text edit note asks to leave alone, e.g. "don't touch the heater".
     Deterministic, so an Edit is honoured even if the language model forgets it."""
-    text = f" {str(note or '').lower()} "
+    text = f" {str(note or '').lower().translate(_APOSTROPHES)} "
     if not any(n in text for n in NEGATIONS):
         return []
     found = []
@@ -117,12 +120,15 @@ def candidate_levels(breakdown: dict, days_left: int, has_ev: bool,
     ev_left = breakdown["ev"] * days_left + max(0.0, float(planned_ev_kwh or 0.0))
     sessions = min(MAX_EV_SESSIONS_MOVED, int(ev_left // EV_SESSION_KWH + (ev_left % EV_SESSION_KWH >= 10)))
     if has_ev and sessions >= 1:
+        # never move more than the car still has to charge at home this cycle
+        moved = {n: min(n * EV_SESSION_KWH, round(ev_left, 2)) for n in range(1, sessions + 1)}
         levels["ev_public"] = [{
             "kind": "ev_public", "level": n,
             "title": f"Charge the car {n}x at a public station before 2 pm instead of at home",
-            "kwh_off_meter": n * EV_SESSION_KWH, "real_cut_kwh": 0.0,
-            "extra_cost_jd": round(n * EV_SESSION_KWH * station, 3),
-            "how": f"{n} x {EV_SESSION_KWH:.0f} kWh at a public station, off-peak 05:00-14:00, "
+            "kwh_off_meter": moved[n], "real_cut_kwh": 0.0,
+            "extra_cost_jd": round(moved[n] * station, 3),
+            "how": (f"{n} x {EV_SESSION_KWH:.0f} kWh" if moved[n] == n * EV_SESSION_KWH
+                    else f"{moved[n]:.0f} kWh in total") + " at a public station, off-peak 05:00-14:00, "
                    f"{station * 1000:.0f} fils/kWh",
         } for n in range(1, sessions + 1)]
 
@@ -158,13 +164,23 @@ def candidate_levels(breakdown: dict, days_left: int, has_ev: bool,
     return levels
 
 
-def evaluate(forecast_kwh: float, actions: list[dict]) -> dict:
+def _joint(forecast_kwh: float, actions: list[dict], kwh_so_far: float = 0.0) -> tuple[float, float]:
+    """(kWh at the end of the cycle, share of the actions that fits). kWh already on the meter can't
+    be saved any more, so a plan never goes below the latest reading. Not rounded for display:
+    600.04 kWh is over the line and must not count as 600."""
+    off = sum(a["kwh_off_meter"] for a in actions)
+    room = max(0.0, forecast_kwh - max(0.0, kwh_so_far))
+    share = min(1.0, room / off) if off > 0 else 1.0
+    return round(max(0.0, forecast_kwh - off * share), 6), share
+
+
+def evaluate(forecast_kwh: float, actions: list[dict], kwh_so_far: float = 0.0) -> dict:
     """Joint effect of a set of actions on the bill (brackets are not linear, so actions
     are priced together, not summed)."""
-    off = sum(a["kwh_off_meter"] for a in actions)
-    real = sum(a["real_cut_kwh"] for a in actions)
-    extra = sum(a["extra_cost_jd"] for a in actions)
-    new_kwh = max(0.0, forecast_kwh - off)
+    new_kwh, share = _joint(forecast_kwh, actions, kwh_so_far)
+    off = sum(a["kwh_off_meter"] for a in actions) * share
+    real = sum(a["real_cut_kwh"] for a in actions) * share
+    extra = sum(a["extra_cost_jd"] for a in actions) * share
     before, after = price(forecast_kwh)["total_jd"], price(new_kwh)["total_jd"]
     return {
         "kwh_before": round(forecast_kwh, 1), "kwh_after": round(new_kwh, 1),
@@ -178,12 +194,13 @@ def evaluate(forecast_kwh: float, actions: list[dict]) -> dict:
 
 def build_options(forecast_kwh, days_left, *, profile: dict | None = None, daily_rate: float | None = None,
                   has_ev: bool = False, protected=None, month: int = 11, planned_ev_kwh: float = 0.0,
-                  limit_kwh: float = LIMIT_KWH, max_plans: int = 3) -> dict:
+                  limit_kwh: float = LIMIT_KWH, max_plans: int = 3, kwh_so_far: float = 0.0) -> dict:
     """Ranked plans that bring the forecast to limit_kwh or below.
 
     Returns {ok, needed_kwh, options (each action alone, with its own JD/CO2), plans
     (ranked: least discomfort, then most JD saved), skipped (protected), estimated}.
     If nothing gets under the limit, the best partial plan is returned with reaches_limit False.
+    kwh_so_far: kWh already on the meter this cycle; no plan can end below it.
     """
     try:
         forecast_kwh = float(forecast_kwh)
@@ -212,7 +229,7 @@ def build_options(forecast_kwh, days_left, *, profile: dict | None = None, daily
     options = []
     for lv in levels.values():
         for a in lv:
-            options.append({**a, **evaluate(forecast_kwh, [a])})
+            options.append({**a, **evaluate(forecast_kwh, [a], kwh_so_far)})
 
     plans = []
     kinds = list(levels)
@@ -220,12 +237,12 @@ def build_options(forecast_kwh, days_left, *, profile: dict | None = None, daily
         actions = [a for a in combo if a is not None]
         if not actions:
             continue
-        ev = evaluate(forecast_kwh, actions)
+        ev = evaluate(forecast_kwh, actions, kwh_so_far)
         plans.append({
             "actions": [{k: a[k] for k in ("kind", "level", "title", "how", "kwh_off_meter",
                                             "real_cut_kwh", "extra_cost_jd")} for a in actions],
             "discomfort": round(sum(COMFORT[a["kind"]] * a["level"] for a in actions), 2),
-            "reaches_limit": ev["kwh_after"] <= limit_kwh,
+            "reaches_limit": _joint(forecast_kwh, actions, kwh_so_far)[0] <= limit_kwh,
             **ev,
         })
 

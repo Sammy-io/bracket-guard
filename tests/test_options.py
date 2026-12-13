@@ -112,3 +112,34 @@ def test_any_heater_means_both_heaters():
     assert set(kinds_to_avoid("don't touch any heater")) == {"heating_setpoint", "water_heater"}
     assert set(kinds_to_avoid("leave all heaters alone")) == {"heating_setpoint", "water_heater"}
     assert kinds_to_avoid("don't touch the heater") == ["heating_setpoint"]
+
+
+def _profile(**kw):
+    return {"appliance_kwh_per_day_last_30d": {"base": 0, "water_heater": 0, "heating": 0, "cooling": 0, "ev": 0, **kw}}
+
+
+def test_never_moves_more_than_the_car_still_has_to_charge():
+    # only 10 kWh of charging left: 615 -> 605, not 595, so this plan does not stay under 600
+    best = build_options(615, 1, profile=_profile(ev=10), has_ev=True)["plans"][0]
+    assert best["kwh_after"] == 605 and best["reaches_limit"] is False
+    assert best["actions"][0]["how"].startswith("10 kWh in total")
+
+
+def test_just_over_600_is_not_rounded_into_success():
+    best = build_options(601, 1, profile=_profile(base=9.6))["plans"][0]      # really 600.04 kWh
+    assert best["reaches_limit"] is False and best["bill_after_jd"] == 45.01
+
+
+def test_a_plan_never_goes_below_the_meter_reading():
+    r = build_options(615.5, 1, profile=_profile(ev=14.5), has_ev=True, planned_ev_kwh=5.5, kwh_so_far=601)
+    assert r["plans"][0]["kwh_after"] == 601 and not r["plans"][0]["reaches_limit"]
+    from core.simulator import simulate
+    s = simulate({"forecast_kwh": 615.5, "days_left": 1, "planned_ev_kwh": 5.5, "kwh_so_far": 601},
+                 _profile(ev=14.5)["appliance_kwh_per_day_last_30d"], ev_shift_kwh=20)
+    assert s["kwh_after"] == 601 and not s["under_limit"]
+
+
+def test_curly_apostrophe_from_a_phone_is_honoured():
+    from core.options import kinds_to_avoid
+    assert kinds_to_avoid(f"Don{chr(0x2019)}t touch the heater") == ["heating_setpoint"]
+    assert kinds_to_avoid(f"don{chr(0x2019)}t move the car") == ["ev_public"]

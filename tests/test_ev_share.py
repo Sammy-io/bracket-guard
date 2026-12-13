@@ -60,6 +60,11 @@ def test_usage_by_period_and_edge_cases():
     assert usage_by_period([{"read_on": "x"}, {"reading_kwh": 3}]) == []
 
 
+def test_a_gap_of_several_months_is_not_priced_as_one_bill():
+    p = usage_by_period([{"read_on": "2026-01-01", "reading_kwh": 0}, {"read_on": "2026-03-01", "reading_kwh": 800}])
+    assert p[0]["bill_jd"] is None and p[0]["partial"] and p[0]["label"] == "Jan 2026 (59 days)"
+
+
 def test_cycle_series_and_before_after():
     u = {"baseline_on": "2026-11-01", "latest_on": "2026-11-26", "cycle_end": "2026-12-01", "kwh_so_far": 516}
     f = {"forecast_kwh": 621.2, "low": 610.7, "high": 631.7}

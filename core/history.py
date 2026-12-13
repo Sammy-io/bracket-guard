@@ -18,7 +18,8 @@ def usage_by_period(readings: list[dict]) -> list[dict]:
     """kWh between consecutive meter readings, oldest first, with the bill for full months.
 
     Each item: {start, end, days, kwh, label, partial, bill_jd}. A period shorter than 27 days is
-    marked partial (e.g. the current cycle so far) and gets no bill. Bad or out-of-order rows are skipped.
+    marked partial (e.g. the current cycle so far) and gets no bill. So does a gap longer than 35 days:
+    it covers more than one bill, and each bill has its own 300 / 600 kWh blocks. Bad or out-of-order rows are skipped.
     """
     rows = []
     for r in readings or []:
@@ -33,9 +34,10 @@ def usage_by_period(readings: list[dict]) -> list[dict]:
         if days <= 0 or k1 < k0:
             continue
         kwh = round(k1 - k0, 1)
-        partial = days < 27
+        partial = not 27 <= days <= 35
+        note = "" if not partial else " (so far)" if days < 27 else f" ({days} days)"
         out.append({"start": d0.isoformat(), "end": d1.isoformat(), "days": days, "kwh": kwh,
-                    "label": d0.strftime("%b %Y") + (" (so far)" if partial else ""),
+                    "label": d0.strftime("%b %Y") + note,
                     "partial": partial, "bill_jd": None if partial else price(kwh)["total_jd"]})
     return out
 

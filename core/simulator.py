@@ -69,13 +69,18 @@ def simulate(forecast: dict, breakdown: dict, *, ev_shift_kwh=0.0, water_heater_
     heat_w = heat * max(0.0, 1 - SETPOINT_SAVING_PER_C * shift)
     cool_w = cool * max(0.0, 1 + SETPOINT_SAVING_PER_C * shift)
     weather_kwh = (heat_w - heat + cool_w - cool) * days
-    baseline = max(0.0, base_kwh + weather_kwh)
+    on_meter = min(base_kwh, max(0.0, float(forecast.get("kwh_so_far") or 0.0)))   # already used: can't be saved
+    baseline = max(on_meter, base_kwh + weather_kwh)
 
     ev_moved = min(ev_shift, ev_available_kwh(breakdown, days, forecast.get("planned_ev_kwh", 0.0)))
     wh_cut = min(wh_hours * WATER_HEATER_KW, wh * WATER_HEATER_MAX_SHARE) * days
     setpoint_cut = min(1.0, SETPOINT_SAVING_PER_C * delta) * (heat_w + cool_w) * days
+    planned = ev_moved + wh_cut + setpoint_cut
+    if planned > baseline - on_meter:         # more than what is still to come: scale every cut to fit
+        fit = (baseline - on_meter) / planned
+        ev_moved, wh_cut, setpoint_cut = ev_moved * fit, wh_cut * fit, setpoint_cut * fit
     real_cut = wh_cut + setpoint_cut
-    after = max(0.0, baseline - ev_moved - real_cut)
+    after = round(max(0.0, baseline - ev_moved - real_cut), 6)
 
     station_jd = round(ev_moved * ev_rate("off_peak", "public_station"), 2)
     bill_base, bill_after = price(baseline), price(after)

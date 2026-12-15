@@ -5,36 +5,12 @@ headless = true
 [browser]
 gatherUsageStats = false
 
-# Warm, editorial theme: limestone canvas, ivory cards, sand borders, emerald actions.
-# Amber (#D97706) marks the 300 kWh step, terracotta (#C2410C) the 600 kWh cliff.
+# Dark emerald theme (one theme for everyone, so every judge sees the same green app).
+# Amber marks the 300 kWh step, terracotta the 600 kWh cliff.
 # Fonts are loaded in app.py (Plus Jakarta Sans; IBM Plex Sans Arabic for Arabic).
-# Light and dark versions: the viewer picks one in the menu (top right: ⋮ → Settings → theme);
 # app.py reads st.context.theme.type and switches its own cards and charts to match.
 [theme]
-showWidgetBorder = true
-baseRadius = "10px"
-buttonRadius = "10px"
-font = "'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif"
-headingFont = "'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif"
-headingFontWeights = [700, 650, 600]
-metricValueFontWeight = 650
-
-[theme.light]
-primaryColor = "#1B5E43"
-backgroundColor = "#FAF8F5"
-secondaryBackgroundColor = "#F3EFE8"
-textColor = "#1F2A24"
-borderColor = "#E5DFD5"
-linkColor = "#1B5E43"
-greenColor = "#1B5E43"
-orangeColor = "#D97706"
-redColor = "#C2410C"
-chartCategoricalColors = ["#1B5E43", "#D97706", "#C2410C", "#7A8B7F", "#B8A88A"]
-
-[theme.light.sidebar]
-backgroundColor = "#F3EFE8"
-
-[theme.dark]
+base = "dark"
 primaryColor = "#3E9B72"
 backgroundColor = "#0D1411"
 secondaryBackgroundColor = "#16201B"
@@ -45,6 +21,13 @@ greenColor = "#3E9B72"
 orangeColor = "#F0A848"
 redColor = "#EE8A63"
 chartCategoricalColors = ["#5DB58B", "#F0A848", "#EE8A63", "#9AA9A0", "#C9B994"]
+showWidgetBorder = true
+baseRadius = "10px"
+buttonRadius = "10px"
+font = "'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif"
+headingFont = "'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif"
+headingFontWeights = [700, 650, 600]
+metricValueFontWeight = 650
 
-[theme.dark.sidebar]
+[theme.sidebar]
 backgroundColor = "#111A16"

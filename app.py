@@ -894,8 +894,6 @@ def save_upload(upload, default_name: str) -> str:
 def main():
     with st.sidebar:
         st.radio("Language · اللغة", list(LANGS), format_func=LANGS.get, horizontal=True, key="lang")
-        st.caption(tr("Light or dark: menu ⋮ (top right) → Settings → theme.",
-                      "فاتح أو غامق: القائمة ⋮ (فوق) ← Settings ← theme."))
     apply_palette()
     st.markdown(BASE_CSS, unsafe_allow_html=True)
     if is_dark():

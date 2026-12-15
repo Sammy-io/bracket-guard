@@ -188,6 +188,11 @@ def get_readings(conn, household_id: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def _n(value: float) -> str:
+    """Meter number for messages: 18,936 or 18,936.5 (never rounds a decimal reading away)."""
+    return f"{value:,.0f}" if abs(value - round(value)) < 0.05 else f"{value:,.1f}"
+
+
 def add_reading(conn, household_id: str, reading_kwh, read_on, source: str = "typed",
                 confidence: float | None = None, notes: str | None = None) -> dict:
     """Store a meter reading after checking it makes sense.
@@ -195,7 +200,8 @@ def add_reading(conn, household_id: str, reading_kwh, read_on, source: str = "ty
     Refuses (with a message the agent can show the household) when: the household is
     unknown, the value is not a number, it is lower than an earlier reading, higher than a
     later one, or implies more than MAX_PLAUSIBLE_KWH_PER_DAY since the previous reading.
-    Sending the same reading twice is harmless (returns the existing row).
+    Sending the same reading twice is harmless (returns the existing row). A higher reading on
+    a day that already has one replaces it (a later look at the same meter, `replaced: True`).
     """
     if get_household(conn, household_id) is None:
         return _fail(f"Unknown household '{household_id}'.")
@@ -218,10 +224,13 @@ def add_reading(conn, household_id: str, reading_kwh, read_on, source: str = "ty
             return {"ok": True, "reading_id": existing["id"], "duplicate": True,
                     "reading_kwh": value, "read_on": day.isoformat()}
         if value < existing["reading_kwh"]:
-            return _fail(f"This reading ({value:,.0f}) is lower than the one already stored for {day.isoformat()} "
-                         f"({existing['reading_kwh']:,.0f}). Meters only go up: please check the digits.")
-        return _fail(f"There is already a reading of {existing['reading_kwh']:,.0f} kWh on "
-                     f"{day.isoformat()}. Send a different date or correct that reading first.")
+            return _fail(f"This reading ({_n(value)}) is lower than the one already stored for {day.isoformat()} "
+                         f"({_n(existing['reading_kwh'])}). Meters only go up: please check the digits.")
+        # A higher reading on the same day is a later look at the meter: it replaces the earlier one,
+        # after the same checks against the readings before and after that day.
+        replaces = existing
+    else:
+        replaces = None
 
     prev = conn.execute(
         "SELECT * FROM readings WHERE household_id = ? AND read_on < ? ORDER BY read_on DESC LIMIT 1",
@@ -231,8 +240,8 @@ def add_reading(conn, household_id: str, reading_kwh, read_on, source: str = "ty
         (household_id, day.isoformat())).fetchone()
     if prev is not None:
         if value < prev["reading_kwh"]:
-            return _fail(f"This reading ({value:,.0f}) is lower than the last one "
-                         f"({prev['reading_kwh']:,.0f} on {prev['read_on']}). Meters only go up: "
+            return _fail(f"This reading ({_n(value)}) is lower than the last one "
+                         f"({_n(prev['reading_kwh'])} on {prev['read_on']}). Meters only go up: "
                          "please check the digits or send a clearer photo.")
         days = (day - _as_date(prev["read_on"])).days
         rate = (value - prev["reading_kwh"]) / days
@@ -244,9 +253,18 @@ def add_reading(conn, household_id: str, reading_kwh, read_on, source: str = "ty
         warning = (f"This reading means {rate:,.0f} kWh a day since {prev['read_on']}, which is very high "
                    "for a home. Stored, but ask the household to double-check the digits.")
     if nxt is not None and value > nxt["reading_kwh"]:
-        return _fail(f"This reading ({value:,.0f}) is higher than a later one "
-                     f"({nxt['reading_kwh']:,.0f} on {nxt['read_on']}). Please check the date.")
+        return _fail(f"This reading ({_n(value)}) is higher than a later one "
+                     f"({_n(nxt['reading_kwh'])} on {nxt['read_on']}). Please check the date.")
 
+    if replaces is not None:
+        conn.execute("UPDATE readings SET reading_kwh = ?, source = ?, confidence = ?, notes = ? WHERE id = ?",
+                     (value, source, confidence, notes, replaces["id"]))
+        conn.commit()
+        out = {"ok": True, "reading_id": replaces["id"], "duplicate": False, "replaced": True,
+               "previous_kwh": replaces["reading_kwh"], "reading_kwh": value, "read_on": day.isoformat()}
+        if warning:
+            out["warning"] = warning
+        return out
     cur = conn.execute(
         """INSERT INTO readings (household_id, read_on, reading_kwh, source, confidence, notes)
            VALUES (?, ?, ?, ?, ?, ?)""",

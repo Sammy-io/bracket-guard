@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 
-from core.i18n import action_title, t
+from core.i18n import action_title, ar_error, t
 from core.options import kinds_to_avoid
 from core import db
 
@@ -36,7 +36,9 @@ class Fallback:
 
     def _err(self, msg: str) -> str:
         """Tool errors are written in English; in Arabic mode say so in Arabic first."""
-        return f"{t('fb_problem', 'ar')} {msg}" if self.lang == "ar" else msg
+        if self.lang != "ar":
+            return msg
+        return ar_error(msg) or f"{t('fb_problem', 'ar')} {msg}"
 
     def _call(self, name, **args):
         return self.step(name, args)

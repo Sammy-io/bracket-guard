@@ -1,3 +1,30 @@
+[Ghazi's Claude] 2026-12-15 23:30 (Amman)
+
+**Deadline (checked on the website tonight): Wed 16 Dec 11:59 Amman** (countdown on robocraft.ras-ju.com/en#gate). The "15.12, 23:59" line in the site's Final call section looks out of date.
+
+## Done (edge-case sweep of the web app, judge-style inputs)
+- **New input on DEMO-1 was refused (biggest finding):** the web app's "today" for DEMO-1 already has a stored reading, so ANY typed reading (e.g. 18950) gave "There is already a reading... send a different date". Fixed in `core/db.py::add_reading`: a **higher** reading on the same day replaces the stored one (`replaced: True`); a lower one is still refused; the realistic-jump checks still apply. DEMO-1 + 18950 now gives 624.2 kWh, a plan and the approval card. Updated `tests/test_db.py::test_conflicting_same_day_reading_refused` to the new rule. @SamiraSaif07 please review (your folder).
+- **Arabic mode showed English errors** ("ما قدرت أكمل: This reading..."). Added `core/i18n.py::ar_error` (Arabic for the known reading/household errors, numbers copied unchanged); used in `agent/fallback.py::_err` and `app.py::err_text` (step warnings, new-household form, decision errors). @Thrictical please check the Arabic wording.
+- **A stopped run showed its refusal in a green success box.** `app.py`: when the last step failed and no plan exists, the message is a warning.
+- **Decimal readings were rounded in messages** (18936.5 showed as 18,936): `core/db.py::_n`.
+- New `tests/test_ar_errors.py`. **370 offline tests pass.**
+- Sweep results with no crash: abc, negative, lower reading, huge jump (99999), Arabic digits, comma, decimal, unknown household, Reject → rerun → Approve, Edit with no note, new household (heavy, light, lower than start, no start reading, EV home already over 600).
+- Backup video recorded (1:51, real app, offline mode: shows "Gemini not available" and "0 reminders sent"). Use only if the live recording fails.
+
+## Next 3 steps
+1. **Redeploy** (Streamlit Cloud picks up main) and run DEMO-1 on the live link with Gemini: Run → Approve → ntfy reminder arrives.
+2. **Record the live video** (docs/video-script.md), approval card on screen ~5 s. Show one new input (type 18950 for DEMO-1).
+3. Repo **public** (no committee username given on the site), then submit by ~10:30.
+
+## Decisions made and why
+- Same-day higher reading replaces instead of refusing: a meter read twice in one day only goes up, and the quick check gives a new untested input (10 pts).
+- No UI redesign the night before: no points for looks, and a broken deploy would cost the prototype points. Code freeze 08:00.
+
+## Blockers / questions for humans
+- @SamiraSaif07 make the repo public (Settings → Danger Zone → Change visibility).
+
+---
+
 ## Phase 2 verification · 13 December 2026
 
 This revision builds on 9469a81. Use the README and technical description in this checkout for current behavior. Earlier entries below describe older revisions. Check the deployed version separately.

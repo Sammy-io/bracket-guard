@@ -45,7 +45,7 @@ from core import db  # noqa: E402
 from core.ev_share import for_household as ev_share_for  # noqa: E402
 from core.history import THRESHOLDS, before_after, cycle_series, usage_by_period  # noqa: E402
 from core.forecast import forecast_cycle, heating_cooling_projection  # noqa: E402
-from core.i18n import LANGS, action_title, t  # noqa: E402
+from core.i18n import LANGS, action_title, ar_error, t  # noqa: E402
 from core.options import WATER_HEATER_KW, WATER_HEATER_MAX_SHARE, appliance_breakdown  # noqa: E402
 from core.simulator import SimulatorError, ev_available_kwh, simulate  # noqa: E402
 from reports.report import build_report  # noqa: E402
@@ -63,6 +63,12 @@ def lang() -> str:
 def tr(en: str, ar: str) -> str:
     """UI text in the chosen language. Numbers are formatted by the caller from computed values."""
     return ar if lang() == "ar" else en
+
+
+def err_text(msg) -> str:
+    """A tool error in the chosen language (tools write English; known errors have an Arabic version)."""
+    msg = "" if msg is None else str(msg)
+    return (ar_error(msg) or msg) if lang() == "ar" else msg
 
 
 # chart / table labels that come from core/ in English
@@ -357,7 +363,7 @@ def show_steps(steps):
                             (f" — {re.sub(r'[*]', '', line)}" if line else "")), expanded=not ok,
                          icon=":material/check_circle:" if ok else ":material/error:"):
             if not ok:
-                st.warning(out.get("error"))
+                st.warning(err_text(out.get("error")))
             if line:
                 st.markdown(line)
             st.json({"input": s["input"], "output": out}, expanded=False)
@@ -759,11 +765,11 @@ def create_new_household(conn, form) -> str | None:
                                 profile={"synthetic": True, "entered_by": "judge"},
                                 protected=form["protected"], cycle_start_day=form["start_day"])
         if not r.get("ok"):
-            return r["error"]
+            return err_text(r["error"])
         r = db.add_reading(conn, form["hid"], form["start_reading"], form["start_on"], source="typed",
                            notes="cycle start (entered in the web app)")
         if not r.get("ok"):
-            return r["error"]
+            return err_text(r["error"])
     return None
 
 
@@ -952,7 +958,7 @@ def agent_view(conn):
             r = db.decide_plan(conn, result["plan_id"], decision, decided_by="head of household (web)",
                                note=edit_note or None)
             if not r.get("ok", True):
-                st.error(r.get("error"))
+                st.error(err_text(r.get("error")))
                 return
             if decision == "approved":
                 st.session_state.approved_plan_id = result["plan_id"]
@@ -974,7 +980,13 @@ def agent_view(conn):
                     + (f"  \n{msg}" if msg and msg.lower() not in ("done", "done.")
                        and msg not in (t("fb_rejected", "en"), t("fb_rejected", "ar")) else ""))
         else:
-            st.success(msg or tr("Done.", "تم."))
+            steps = result.get("steps") or []
+            last = steps[-1].get("output") if steps and isinstance(steps[-1], dict) else None
+            stopped = isinstance(last, dict) and last.get("ok") is False and not result.get("plan_id")
+            if stopped:   # the run stopped on a refused input: show it as a warning, not a green success
+                st.warning(msg or tr("Stopped.", "وقفنا."), icon=":material/error:")
+            else:
+                st.success(msg or tr("Done.", "تم."))
 
     pid = st.session_state.get("approved_plan_id")
     if pid and result["status"] == "done":

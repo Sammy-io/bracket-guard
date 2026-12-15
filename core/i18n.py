@@ -8,6 +8,8 @@ Arabic uses Western digits (0-9) on purpose: meters, bills and the JEPCO app all
 """
 from __future__ import annotations
 
+import re
+
 LANGS = {"en": "English", "ar": "العربية"}
 
 AR = {
@@ -81,3 +83,37 @@ def action_title(action: dict, lang: str = "en") -> str:
     if kind == "standby":
         return "تذكير تطفي الأضواء والأجهزة اللي على وضع الاستعداد"
     return action.get("title", "")
+
+
+# Tool errors are written in English (tests and logs rely on that). In Arabic mode the household
+# sees these Arabic versions instead; the numbers are copied from the English message unchanged.
+_AR_ERRORS = [
+    (r"Unknown household '([^']*)'\. Known: (.*)", "ما في بيت اسمه '{0}'. البيوت الموجودة: {1}"),
+    (r"Unknown household '([^']*)'\.?", "ما في بيت اسمه '{0}'."),
+    (r"'(.*)' is not a meter number\..*", "'{0}' مش رقم عداد. ابعت أرقام بس، مثلاً 18936."),
+    (r"A meter reading cannot be negative\.?", "قراءة العداد ما بتكون بالسالب."),
+    (r"'(.*)' is not a date\..*", "'{0}' مش تاريخ. اكتبه هيك: YYYY-MM-DD."),
+    (r"This reading \(([\d,.]+)\) is lower than the one already stored for (\S+) \(([\d,.]+)\)\..*",
+     "هالقراءة ({0}) أقل من القراءة المحفوظة بتاريخ {1} ({2}). العداد بس بيزيد: راجع الأرقام."),
+    (r"There is already a reading of ([\d,.]+) kWh on (\S+)\..*",
+     "في قراءة محفوظة {0} kWh بتاريخ {1}. ابعت تاريخ ثاني أو صحّح هديك القراءة أول."),
+    (r"This reading \(([\d,.]+)\) is lower than the last one \(([\d,.]+) on (\S+)\)\..*",
+     "هالقراءة ({0}) أقل من آخر قراءة ({1} بتاريخ {2}). العداد بس بيزيد: راجع الأرقام أو ابعت صورة أوضح."),
+    (r"This reading means ([\d,.]+) kWh a day since (\S+), which is not realistic.*",
+     "هالقراءة معناها {0} kWh باليوم من {1}، وهاد مش منطقي لبيت. راجع الأرقام."),
+    (r"This reading \(([\d,.]+)\) is higher than a later one \(([\d,.]+) on (\S+)\)\..*",
+     "هالقراءة ({0}) أعلى من قراءة بعدها ({1} بتاريخ {2}). راجع التاريخ."),
+]
+
+
+def ar_error(msg: str) -> str | None:
+    """Arabic version of a known tool error, or None if the message isn't one we know. Never raises."""
+    try:
+        text = (msg or "").strip()
+        for pattern, ar in _AR_ERRORS:
+            m = re.fullmatch(pattern, text, flags=re.S)
+            if m:
+                return ar.format(*m.groups())
+    except Exception:
+        return None
+    return None

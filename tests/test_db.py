@@ -72,8 +72,11 @@ def test_implausible_jump_refused(conn):
 
 
 def test_conflicting_same_day_reading_refused(conn):
+    # 15 Dec: a HIGHER reading on the same day now replaces the stored one (a judge typing a new
+    # reading for DEMO-1 on its demo day was refused before). A LOWER one is still refused.
     db.add_reading(conn, "T-1", 1000, "2026-11-01")
-    assert db.add_reading(conn, "T-1", 1005, "2026-11-01")["ok"] is False
+    assert db.add_reading(conn, "T-1", 995, "2026-11-01")["ok"] is False
+    assert db.add_reading(conn, "T-1", 1005, "2026-11-01")["replaced"] is True
 
 
 def test_unknown_household_and_bad_date(conn):

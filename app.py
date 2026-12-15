@@ -90,6 +90,24 @@ def tl(label: str) -> str:
 # emerald actions, amber at the 300 kWh step, terracotta at the 600 kWh cliff.
 EMERALD, EMERALD_SOFT, AMBER, TERRA = "#1B5E43", "#6E9C84", "#D97706", "#C2410C"
 SAND, INK, MUTED, LIMESTONE = "#E5DFD5", "#1F2A24", "#6B675F", "#FAF8F5"
+CHART_BG, CHART_GRID = "#FFFFFF", "#EFEAE2"
+LIGHT_PALETTE = dict(EMERALD="#1B5E43", EMERALD_SOFT="#6E9C84", AMBER="#D97706", TERRA="#C2410C",
+                     SAND="#E5DFD5", INK="#1F2A24", MUTED="#6B675F", CHART_BG="#FFFFFF", CHART_GRID="#EFEAE2")
+DARK_PALETTE = dict(EMERALD="#5DB58B", EMERALD_SOFT="#3E7D60", AMBER="#F0A848", TERRA="#EE8A63",
+                    SAND="#2A3630", INK="#E6ECE8", MUTED="#9AA59F", CHART_BG="#141D19", CHART_GRID="#24302A")
+
+
+def is_dark() -> bool:
+    """True when the viewer picked the dark theme (menu ⋮ → Settings). Unknown → light."""
+    try:
+        return (st.context.theme.type or "light") == "dark"
+    except Exception:
+        return False
+
+
+def apply_palette() -> None:
+    """Chart colours follow the active theme (values only; every number still comes from core/)."""
+    globals().update(DARK_PALETTE if is_dark() else LIGHT_PALETTE)
 
 BASE_CSS = """
 <style>
@@ -177,6 +195,27 @@ BASE_CSS = """
 /* primary buttons darken to a deeper emerald, never black */
 .stApp [data-testid="stBaseButton-primary"]:hover, .stApp [data-testid="stBaseButton-primary"]:active,
 .stApp [data-testid="stBaseButton-primary"]:focus:not(:active) { background-color: #164D37; border-color: #164D37; color: #FFFFFF; }
+</style>
+"""
+
+DARK_CSS = """
+<style>
+:root { --bg-sand: #2A3630; --bg-ink: #E6ECE8; --bg-muted: #9AA59F; --bg-emerald: #5DB58B;
+        --bg-amber: #F0A848; --bg-terra: #EE8A63; }
+.bg-chip { background: #16201B; }
+.bg-chip.amber { border-color: #6B4A1C; color: #F6C987; }
+.bg-chip.terra { border-color: #6E3A26; color: #F4B79C; }
+[data-testid="stMetric"], .stApp [data-testid="stExpander"] details, .stApp blockquote,
+.bg-flow .bg-step { background: #141D19; }
+.stApp [data-testid="stAlertContainer"] { background: #141D19; }
+.stApp [data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) { background: #12261C; border-color: #24543D; color: #BFE5D0; }
+.stApp [data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) { background: #2A2112; border-color: #5E4520; color: #F6D9A8; }
+.stApp [data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) { background: #2C1811; border-color: #6A3220; color: #F7C3AC; }
+.bg-flow .bg-step.bg-gate { background: #12261C; border-color: #3E9B72; }
+.st-key-approval_gate { background: #101F18; border-color: #3E9B72 !important; }
+.bg-hero { box-shadow: 0 0 0 1px rgba(255,255,255,0.06); }
+.stApp [data-testid="stBaseButton-primary"]:hover, .stApp [data-testid="stBaseButton-primary"]:active,
+.stApp [data-testid="stBaseButton-primary"]:focus:not(:active) { background-color: #2F7F5C; border-color: #2F7F5C; }
 </style>
 """
 
@@ -505,11 +544,12 @@ def _latest_output(result, tool):
 def styled(chart):
     """Calm chart styling that matches the page: sand grid, muted axes, the app's fonts."""
     font = "IBM Plex Sans Arabic" if lang() == "ar" else "Plus Jakarta Sans"
-    return (chart.properties(background="#FFFFFF", padding={"left": 8, "right": 8, "top": 10, "bottom": 6})
+    return (chart.properties(background=CHART_BG, padding={"left": 8, "right": 8, "top": 10, "bottom": 6})
             .configure(font=font)
+            .configure_text(font=font)
             .configure_view(strokeWidth=0)
             .configure_axis(labelColor=MUTED, titleColor=MUTED, domainColor=SAND, tickColor=SAND,
-                            gridColor="#EFEAE2", labelFontSize=11, titleFontSize=11, titleFontWeight=500)
+                            gridColor=CHART_GRID, labelFontSize=11, titleFontSize=11, titleFontWeight=500)
             .configure_legend(labelColor=INK, titleColor=MUTED, labelFontSize=11, symbolStrokeWidth=2)
             .configure_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4))
 
@@ -854,7 +894,12 @@ def save_upload(upload, default_name: str) -> str:
 def main():
     with st.sidebar:
         st.radio("Language · اللغة", list(LANGS), format_func=LANGS.get, horizontal=True, key="lang")
+        st.caption(tr("Light or dark: menu ⋮ (top right) → Settings → theme.",
+                      "فاتح أو غامق: القائمة ⋮ (فوق) ← Settings ← theme."))
+    apply_palette()
     st.markdown(BASE_CSS, unsafe_allow_html=True)
+    if is_dark():
+        st.markdown(DARK_CSS, unsafe_allow_html=True)
     if lang() == "ar":
         st.markdown(RTL_CSS, unsafe_allow_html=True)
     st.markdown(masthead(), unsafe_allow_html=True)

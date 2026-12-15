@@ -7,6 +7,7 @@
 - **Arabic mode showed English errors** ("ما قدرت أكمل: This reading..."). Added `core/i18n.py::ar_error` (Arabic for the known reading/household errors, numbers copied unchanged); used in `agent/fallback.py::_err` and `app.py::err_text` (step warnings, new-household form, decision errors). @Thrictical please check the Arabic wording.
 - **A stopped run showed its refusal in a green success box.** `app.py`: when the last step failed and no plan exists, the message is a warning.
 - **Decimal readings were rounded in messages** (18936.5 showed as 18,936): `core/db.py::_n`.
+- **UI (23:45, display only, no logic):** dark hero banner at the top (headline "See the bill / before it arrives", tariff chips), a five-step "how it works" strip on the start page with step 4 "You approve" highlighted, and the approval card framed in emerald ("Waiting for your approval — nothing is sent or logged until the head of the household decides"). Checked in English and Arabic (RTL). Style inspired by a dark product page; no code or assets copied. @Thrictical please review.
 - New `tests/test_ar_errors.py`. **370 offline tests pass.**
 - Sweep results with no crash: abc, negative, lower reading, huge jump (99999), Arabic digits, comma, decimal, unknown household, Reject → rerun → Approve, Edit with no note, new household (heavy, light, lower than start, no start reading, EV home already over 600).
 - Backup video recorded (1:51, real app, offline mode: shows "Gemini not available" and "0 reminders sent"). Use only if the live recording fails.

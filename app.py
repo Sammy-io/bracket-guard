@@ -97,6 +97,47 @@ BASE_CSS = """
 :root { --bg-sand: #E5DFD5; --bg-ink: #1F2A24; --bg-muted: #6B675F; --bg-emerald: #1B5E43;
         --bg-amber: #D97706; --bg-terra: #C2410C; }
 .block-container { padding-top: 3.4rem; max-width: 820px; }
+/* hero banner (dark, inspired by cinematic product pages): only this block is dark */
+.bg-hero { position: relative; overflow: hidden; border-radius: 18px; padding: 1.4rem 1.6rem 1.5rem;
+  margin: 0 0 0.9rem; color: #EEF2EE;
+  background:
+    radial-gradient(ellipse 70% 90% at 92% 115%, rgba(217,119,6,0.30), transparent 60%),
+    radial-gradient(ellipse 80% 100% at 105% -20%, rgba(27,94,67,0.75), transparent 62%),
+    radial-gradient(ellipse 60% 70% at -10% 120%, rgba(194,65,12,0.18), transparent 60%),
+    linear-gradient(160deg, #0E1A15 0%, #0A120E 55%, #0B0F0D 100%); }
+.bg-hero::before { content: ""; position: absolute; width: 520px; height: 520px; right: -170px; top: -250px;
+  border-radius: 50%; border: 1.5px solid rgba(214,232,222,0.28);
+  box-shadow: 0 0 40px rgba(110,156,132,0.35), inset 0 0 60px rgba(110,156,132,0.18); pointer-events: none; }
+.bg-hero::after { content: ""; position: absolute; width: 760px; height: 760px; right: -330px; top: -380px;
+  border-radius: 50%; border: 1px solid rgba(241,211,166,0.16); pointer-events: none; }
+.bg-hero > * { position: relative; z-index: 1; }
+.bg-hero .bg-top { display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+  font-size: 0.78rem; color: rgba(238,242,238,0.62); margin-bottom: 1.4rem; }
+.bg-hero .bg-mark { font-weight: 700; color: #FFFFFF; font-size: 0.95rem; letter-spacing: 0.01em; }
+.bg-hero .bg-mark i { font-style: normal; color: #8FC3A6; }
+.bg-hero .bg-eyebrow { color: #8FC3A6; }
+.bg-hero .bg-title { color: #FFFFFF; font-size: 2.55rem; line-height: 1.08; letter-spacing: -0.03em; margin-top: 0.3rem; }
+.bg-hero .bg-title .dim { display: block; color: rgba(238,242,238,0.55); font-weight: 600; }
+.bg-hero .bg-lede { color: rgba(238,242,238,0.72); }
+.bg-hero .bg-chip { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.16); color: #E7ECE8; }
+.bg-hero .bg-chip.amber { border-color: rgba(241,211,166,0.45); color: #F6D9A8; }
+.bg-hero .bg-chip.terra { border-color: rgba(238,170,140,0.5); color: #F4B79C; }
+.bg-masthead.bg-hero { border-bottom: none; }
+/* start page: how the agent works, five steps */
+.bg-flow { display: flex; gap: 8px; margin: 0.4rem 0 1rem; flex-wrap: wrap; }
+.bg-flow .bg-step { flex: 1 1 130px; background: #FFFFFF; border: 1px solid var(--bg-sand); border-radius: 12px;
+  padding: 0.75rem 0.8rem; }
+.bg-flow .bg-step b { display: block; font-size: 0.78rem; color: var(--bg-emerald); letter-spacing: 0.04em; margin-bottom: 0.2rem; }
+.bg-flow .bg-step span { font-size: 0.86rem; color: var(--bg-ink); line-height: 1.35; }
+.bg-flow .bg-step.bg-gate { border: 2px solid var(--bg-emerald); background: #EEF5F0; }
+.bg-flow .bg-step small { display: block; color: var(--bg-muted); font-size: 0.74rem; margin-top: 0.25rem; }
+/* the approval point: framed so it can't be missed */
+.st-key-approval_gate { border: 2px solid var(--bg-emerald) !important; background: #F4F9F6; border-radius: 14px;
+  padding: 0.9rem 1rem 1rem; }
+.st-key-approval_gate blockquote, .st-key-approval_gate blockquote p { color: var(--bg-ink) !important; opacity: 1; }
+.bg-gate-head { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; color: var(--bg-emerald);
+  font-size: 1.05rem; }
+.bg-gate-sub { color: var(--bg-muted); font-size: 0.85rem; margin: 0.15rem 0 0.4rem; }
 /* figures line up: kWh, JD and CO2 use tabular digits everywhere */
 .stApp [data-testid="stMain"], [data-testid="stMetricValue"], [data-testid="stMetricDelta"],
 .stApp [data-testid="stExpander"] summary, .stApp table { font-variant-numeric: tabular-nums; }
@@ -145,6 +186,8 @@ RTL_CSS = """
 .stApp [data-testid="stMarkdownContainer"], .bg-title, .bg-lede, .bg-eyebrow, [data-testid="stMetricValue"] {
   font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', system-ui, sans-serif; }
 .bg-eyebrow { letter-spacing: 0; }
+.bg-hero::before { right: auto; left: -170px; } .bg-hero::after { right: auto; left: -330px; }
+.bg-hero .bg-title { letter-spacing: 0; }
 [data-testid="stSidebar"] h2 { letter-spacing: 0; }
 .stApp [data-testid="stMain"], [data-testid="stSidebar"], .stApp [data-testid="stMarkdownContainer"],
 .stApp [data-testid="stMetric"], .stApp [data-testid="stAlert"], .stApp [data-testid="stExpander"] summary,
@@ -369,7 +412,7 @@ def show_steps(steps):
             st.json({"input": s["input"], "output": out}, expanded=False)
 
 
-def show_approval(result):
+def show_approval(result, show_message: bool = True):
     plan = result["plan"]["options"][0]
     f = result["plan"]["forecast"]
     st.subheader(tr("Approval needed", "بدنا موافقتك"))
@@ -408,7 +451,7 @@ def show_approval(result):
     if hh and hh.get("has_ev"):
         show_ev_share(ev_share_for(hh, f, month=dt.date.fromisoformat(result["plan"]["cycle_start"]).month),
                       compact=True)
-    if result.get("message"):
+    if show_message and result.get("message"):
         st.markdown(tr("**Message to the household**", "**رسالة للبيت**"))
         st.markdown(f"> {result['message']}")
 
@@ -776,17 +819,19 @@ def create_new_household(conn, form) -> str | None:
 # ------------------------------------------------------------------ page
 
 def masthead() -> str:
-    """Title block with the tariff scale, so the 300 and 600 kWh lines are visible from the start."""
+    """Dark hero with the promise and the tariff scale, so the 300 and 600 kWh lines are visible from the start."""
     return (
-        '<div class="bg-masthead">'
-        f'<div class="bg-eyebrow">{tr("Team Emerald Energy · RoboCraft 2.0", "فريق Emerald Energy · RoboCraft 2.0")}</div>'
-        + tr('<div class="bg-title">Bracket Guard</div>',
-             '<div class="bg-title">حارس الشريحة <span>· Bracket Guard</span></div>') +
+        '<div class="bg-masthead bg-hero">'
+        '<div class="bg-top"><span class="bg-mark">Bracket <i>Guard</i></span>'
+        f'<span>{tr("Team Emerald Energy · RoboCraft 2.0", "فريق Emerald Energy · RoboCraft 2.0")}</span></div>'
+        f'<div class="bg-eyebrow">{tr("Electricity planning for Jordanian homes", "تخطيط الكهربا للبيت الأردني")}</div>'
+        + tr('<div class="bg-title">See the bill<span class="dim">before it arrives</span></div>',
+             '<div class="bg-title">شوف فاتورتك<span class="dim">قبل ما توصل</span></div>') +
         '<div class="bg-lede">' + tr(
-            "Helps a Jordanian home stay at or below 600 kWh. "
-            "Reminders require household approval. Use fictional data only.",
-            "بيساعد البيت الأردني يضل تحت 600 kWh، الحد اللي بتقفز عنده الفاتورة. "
-            "التذكيرات بتحتاج موافقة رب الأسرة. استخدم بيانات وهمية فقط.") + '</div>'
+            "An AI agent that forecasts this month's kWh with live weather and plans how to stay at or "
+            "below 600 kWh. Nothing is sent without the household's approval. Fictional data only.",
+            "وكيل ذكي بيتوقع استهلاك الشهر مع الطقس المباشر وبيخطط كيف تضل تحت 600 kWh، "
+            "الحد اللي بتقفز عنده الفاتورة. ما بينبعت إشي بدون موافقة رب البيت. بيانات وهمية فقط.") + '</div>'
         '<div class="bg-scale">'
         f'<span class="bg-chip"><b>1–300</b> kWh · 50 {tr("fils", "فلس")}</span>'
         f'<span class="bg-chip amber"><b>301–600</b> kWh · 100 {tr("fils", "فلس")}</span>'
@@ -917,6 +962,22 @@ def main():
         agent_view(conn)
 
 
+def how_it_works() -> str:
+    """Five steps of the agent for the start page (text only; no numbers, no logic)."""
+    steps = [
+        (tr("1 · READING", "1 · القراءة"), tr("Typed, photo or voice note", "مكتوبة، صورة أو رسالة صوتية"), "", ""),
+        (tr("2 · FORECAST", "2 · التوقع"), tr("kWh by cycle end, with live Amman weather", "kWh لآخر الدورة مع طقس عمّان المباشر"), "", ""),
+        (tr("3 · PLAN", "3 · الخطة"), tr("Least-disruption way to stay under 600", "أسهل طريقة تضل تحت 600"), "", ""),
+        (tr("4 · YOU APPROVE", "4 · أنت بتوافق"), tr("Approve, edit or reject", "موافقة، تعديل أو رفض"),
+         tr("Nothing is sent before this", "ما بينبعت إشي قبل هيك"), " bg-gate"),
+        (tr("5 · ACTION", "5 · التنفيذ"), tr("Push reminders, plan log, PDF report", "تذكيرات، سجل الخطة، تقرير PDF"), "", ""),
+    ]
+    cells = "".join(f'<div class="bg-step{cls}"><b>{h}</b><span>{b}</span>'
+                    + (f"<small>{note}</small>" if note else "") + "</div>"
+                    for h, b, note, cls in steps)
+    return f'<div class="bg-flow">{cells}</div>'
+
+
 def agent_view(conn):
     result = st.session_state.get("result")
     agent = st.session_state.get("agent")
@@ -925,6 +986,7 @@ def agent_view(conn):
                    "To test your own case, choose *New household* at the bottom of the list.",
                    "اختار **DEMO-1** واكبس **شغّل الوكيل** عشان تجرب الحالة الأساسية. "
                    "لتجربة بيتك، اختار *بيت جديد* بآخر القائمة."))
+        st.markdown(how_it_works(), unsafe_allow_html=True)
         return
     if agent is not None:
         agent.ctx.conn = conn  # Streamlit reruns open a new connection
@@ -938,12 +1000,23 @@ def agent_view(conn):
     show_steps(result.get("steps", []))
 
     if result["status"] == "awaiting_approval":
-        show_approval(result)
-        edit_note = st.text_input(tr("If you choose Edit, say what to change", "إذا بدك تعدّل، احكي شو نغيّر"),
+        show_approval(result, show_message=False)
+        gate = st.container(key="approval_gate")
+        gate.markdown('<div class="bg-gate-head">'
+                      + tr("Waiting for your approval", "بنستنى موافقتك") + "</div>"
+                      + '<div class="bg-gate-sub">'
+                      + tr("Nothing is sent or logged until the head of the household decides. "
+                           "The action tools refuse to run without an approved plan.",
+                           "ما بينبعت ولا بينسجل إشي قبل ما رب البيت يقرر. "
+                           "أدوات التنفيذ بترفض تشتغل بدون خطة موافَق عليها.") + "</div>",
+                      unsafe_allow_html=True)
+        if result.get("message"):
+            gate.markdown(f"> {result['message']}")
+        edit_note = gate.text_input(tr("If you choose Edit, say what to change", "إذا بدك تعدّل، احكي شو نغيّر"),
                                   key="edit_note",
                                   placeholder=tr("e.g. don't touch the heater, my mother is ill",
                                                  "مثلاً: لا تقربوا على الصوبة، أمي مريضة"))
-        c1, c2, c3 = st.columns(3)
+        c1, c2, c3 = gate.columns(3)
         decision = None
         if c1.button(tr("Approve", "موافقة"), type="primary", width="stretch", icon=":material/check:"):
             decision = "approved"
